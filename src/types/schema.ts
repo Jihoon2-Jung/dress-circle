@@ -1,0 +1,75 @@
+export interface CritiqueBlocks {
+  /** 연출과 희곡을 포함한 연극 전반 (문단 구분 허용) */
+  directionAndScript: string;
+  /** 배우와 연기에 관한 내용 */
+  acting: string;
+  /** 무대, 조명, 분장, 소품, 음향 등 기타 무대 요소 */
+  stagecraft: string;
+}
+
+export type RecommendationStatus =
+  | 'recommended'
+  | 'mixed'
+  | 'not_recommended'
+  | 'unspecified';
+
+export interface TheaterReviewSourceMeta {
+  importedFrom?: 'instagram';
+  postKey?: string;
+  originalCaptionHash?: string;
+}
+
+export interface TheaterReview {
+  id: string; // UUID v4
+  title: string; // 1. 연극 제목 (필수)
+  watchedDate: string; // 2-a. 관람일 'YYYY-MM-DD' (실달력 검증)
+  personalCode: string; // 2-b. 개인코드 (불투명 문자열: '1', '12', '2.9', '2-1' 등 원형 보존)
+  showTime: string; // 2-c. 공연 시작 시간 (예: '19:00', '15:00, 19:00')
+  runtimeMin?: number | null; // 선택: 런타임(분)
+  venue: string; // 3. 디테일한 공연장명 (필수)
+  selectionReason: string; // 4. 공연 선택 이유 (배우, 연출, 극단 등)
+  oneLiner?: string; // 5. 옵션: 도입부 한줄평
+  critique: CritiqueBlocks; // 6. 핵심 비평 3축 (공백 줄바꿈 구분)
+  recommendation?: string; // 7. 옵션: 추천 여부 및 추천 대상 (반드시 부록보다 먼저 출력, 별점 없음)
+  recommendationStatus?: RecommendationStatus;
+  postscripts: string[]; // 8. '+'로 시작되는 부록 목록 (선두 '+' 없이 순수 텍스트 저장, 출력 시 '+ ' 자동 부착)
+  hashtags: string[]; // 9-a. 해시태그 배열 (선두 '#' 없이 저장)
+  hideHashtagsOnCopy: boolean; // 9-b. 부정적 후기 등 인스타 복사 시 해시태그 생략 여부
+  internalThemes: string[]; // 맥락 검색 보조 키워드 (예: ['비극', '2막전환', '메타연극', '조명연출'])
+  photoFileIds?: string[]; // Google Drive photos/ 내 WebP 파일 ID
+  sourceMeta?: TheaterReviewSourceMeta;
+  createdAt: string; // ISO 8601
+  updatedAt: string; // ISO 8601
+}
+
+export interface TheaterAppMetadata {
+  schemaVersion: 1;
+  appName: 'JH Dress Circle';
+  lastModifiedAt: string;
+  lastBackupAt: string | null;
+  deviceLabel?: string;
+  embeddingWorkerUrl?: string | null;
+}
+
+export interface TheaterDatabase {
+  metadata: TheaterAppMetadata;
+  reviews: TheaterReview[];
+}
+
+export interface ReviewEmbeddingRecord {
+  reviewId: string;
+  contentHash: string; // SHA-256(검색대상 텍스트) — 본문이 바뀐 글만 증분 재계산
+  dims: number; // 1024
+  /** Int8 양자화 + Base64 */
+  vectorQ8B64: string;
+  scale: number; // 복원 스케일 계수
+  updatedAt: string;
+}
+
+export interface TheaterEmbeddingIndex {
+  schemaVersion: 1;
+  model: '@cf/baai/bge-m3';
+  records: Record<string, ReviewEmbeddingRecord>;
+}
+
+export type ThemeMode = 'light' | 'dark';

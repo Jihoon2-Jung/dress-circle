@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="velvetBg" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6B1D2F"/>
+      <stop offset="100%" stop-color="#3A0E19"/>
+    </linearGradient>
+    <radialGradient id="spot" cx="64" cy="24" r="78" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#EAB308" stop-opacity="0.45"/>
+      <stop offset="65%" stop-color="#EAB308" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#EAB308" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#velvetBg)"/>
+  <rect width="128" height="128" rx="28" fill="url(#spot)"/>
+  <!-- Stage proscenium arch & dress circle balconies -->
+  <path d="M24 88 C24 48, 104 48, 104 88" stroke="#EAB308" stroke-width="5.5" stroke-linecap="round"/>
+  <path d="M36 96 C36 68, 92 68, 92 96" stroke="#FAF8F5" stroke-opacity="0.88" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="64" cy="36" r="7" fill="#EAB308"/>
+  <path d="M28 102 H100" stroke="#FAF8F5" stroke-opacity="0.55" stroke-width="3" stroke-linecap="round"/>
+</svg>

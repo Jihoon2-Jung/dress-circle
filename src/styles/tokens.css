@@ -1,0 +1,78 @@
+/* JH Dress Circle — Editorial Theater Semantic Design Tokens (Light / Dark) */
+
+:root,
+[data-theme='light'] {
+  --bg-canvas: #faf8f5;
+  --bg-canvas-rgb: 250 248 245;
+  --bg-surface: #ffffff;
+  --bg-surface-rgb: 255 255 255;
+  --bg-elevated: #f2efe9;
+  --bg-elevated-rgb: 242 239 233;
+  --border-subtle: #e4e0d8;
+  --border-subtle-rgb: 228 224 216;
+
+  --text-primary: #18181b;
+  --text-primary-rgb: 24 24 27;
+  --text-secondary: #52525b;
+  --text-secondary-rgb: 82 82 91;
+  --text-muted: #71717a;
+  --text-muted-rgb: 113 113 122;
+
+  --brand-velvet: #6b1d2f;
+  --brand-velvet-rgb: 107 29 47;
+  --brand-velvet-hover: #83253b;
+  --brand-velvet-hover-rgb: 131 37 59;
+  --brand-spotlight: #9a6b16;
+  --brand-spotlight-rgb: 154 107 22;
+
+  --status-ok: #1f6e4a;
+  --status-ok-rgb: 31 110 74;
+  --status-warn: #b45309;
+  --status-warn-rgb: 180 83 9;
+  --status-danger: #b91c1c;
+  --status-danger-rgb: 185 28 28;
+  --status-neutral: #71717a;
+  --status-neutral-rgb: 113 113 122;
+
+  color-scheme: light;
+}
+
+[data-theme='dark'] {
+  --bg-canvas: #101013;
+  --bg-canvas-rgb: 16 16 19;
+  --bg-surface: #18181d;
+  --bg-surface-rgb: 24 24 29;
+  --bg-elevated: #22222a;
+  --bg-elevated-rgb: 34 34 42;
+  --border-subtle: #2e2e38;
+  --border-subtle-rgb: 46 46 56;
+
+  --text-primary: #f4f4f5;
+  --text-primary-rgb: 244 244 245;
+  --text-secondary: #a1a1aa;
+  --text-secondary-rgb: 161 161 170;
+  --text-muted: #71717a;
+  --text-muted-rgb: 113 113 122;
+
+  --brand-velvet: #a83852;
+  --brand-velvet-rgb: 168 56 82;
+  --brand-velvet-hover: #be4864;
+  --brand-velvet-hover-rgb: 190 72 100;
+  --brand-spotlight: #eab308;
+  --brand-spotlight-rgb: 234 179 8;
+
+  --status-ok: #34d399;
+  --status-ok-rgb: 52 211 153;
+  --status-warn: #fbbf24;
+  --status-warn-rgb: 251 191 36;
+  --status-danger: #f87171;
+  --status-danger-rgb: 248 113 113;
+  --status-neutral: #94a3b8;
+  --status-neutral-rgb: 148 163 184;
+
+  color-scheme: dark;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}

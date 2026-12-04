@@ -1,0 +1,479 @@
+import { Filter, PenSquare, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { ConfirmDialog } from '@/components/common/ConfirmDialog';
+import { HybridSearchBar } from '@/components/reviews/HybridSearchBar';
+import { ReviewCard } from '@/components/reviews/ReviewCard';
+import { ReviewDetailSheet } from '@/components/reviews/ReviewDetailSheet';
+import {
+  buildRewatchIndex,
+  splitSelectionReasonEntities,
+} from '@/services/analytics/archiveCalculator';
+import {
+  fetchEmbeddings,
+  getDefaultWorkerUrlFromEnv,
+} from '@/services/search/embeddingClient';
+import {
+  compactText,
+  runHybridSearch,
+  type HybridSearchMatch,
+} from '@/services/search/hybridSearch';
+import {
+  useTheaterStore,
+  type RecommendationFilter,
+  type ReviewSortOrder,
+} from '@/store/useTheaterStore';
+import type { TheaterReview } from '@/types/schema';
+
+export function ReviewsPage() {
+  const navigate = useNavigate();
+  const db = useTheaterStore((s) => s.db);
+  const embeddingIndex = useTheaterStore((s) => s.embeddingIndex);
+  const maskPersonalCode = useTheaterStore((s) => s.maskPersonalCode);
+  const searchFilter = useTheaterStore((s) => s.searchFilter);
+  const setSearchFilter = useTheaterStore((s) => s.setSearchFilter);
+  const resetSearchFilter = useTheaterStore((s) => s.resetSearchFilter);
+  const deleteReview = useTheaterStore((s) => s.deleteReview);
+  const showToast = useTheaterStore((s) => s.showToast);
+
+  const reviews = db?.reviews ?? [];
+  const workerUrl =
+    db?.metadata.embeddingWorkerUrl?.trim() || getDefaultWorkerUrlFromEnv() || '';
+  const hasEmbeddings = Object.keys(embeddingIndex.records).length > 0;
+  const semanticConfigured = Boolean(workerUrl && hasEmbeddings);
+
+  const [selectedReviewId, setSelectedReviewId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<TheaterReview | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [filtersExpanded, setFiltersExpanded] = useState(false);
+
+  // 맥락 검색 쿼리 임베딩 상태
+  const [semanticState, setSemanticState] = useState<{
+    query: string;
+    vector: number[] | null;
+    loading: boolean;
+    error: string | null;
+  }>({
+    query: '',
+    vector: null,
+    loading: false,
+    error: null,
+  });
+  const abortRef = useRef<AbortController | null>(null);
+
+  const triggerSemanticFetch = useCallback(
+    async (targetQuery: string) => {
+      const trimmed = targetQuery.trim();
+      if (!semanticConfigured || trimmed.length < 2) {
+        setSemanticState({ query: '', vector: null, loading: false, error: null });
+        return;
+      }
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        setSemanticState({ query: '', vector: null, loading: false, error: '오프라인 상태' });
+        return;
+      }
+
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+
+      setSemanticState((prev) => ({ ...prev, loading: true, error: null }));
+      try {
+        const res = await fetchEmbeddings(workerUrl, [trimmed], {
+          signal: controller.signal,
+        });
+        setSemanticState({
+          query: trimmed,
+          vector: res.embeddings[0] ?? null,
+          loading: false,
+          error: null,
+        });
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') return;
+        setSemanticState({
+          query: '',
+          vector: null,
+          loading: false,
+          error: err instanceof Error ? err.message : '요청 실패',
+        });
+      }
+    },
+    [semanticConfigured, workerUrl],
+  );
+
+  // 2글자 이상 입력 시 350ms 디바운스 자동 맥락 검색
+  useEffect(() => {
+    const trimmed = searchFilter.query.trim();
+    if (!semanticConfigured || trimmed.length < 2) {
+      abortRef.current?.abort();
+      setSemanticState({ query: '', vector: null, loading: false, error: null });
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void triggerSemanticFetch(trimmed);
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [searchFilter.query, semanticConfigured, triggerSemanticFetch]);
+
+  useEffect(() => {
+    return () => abortRef.current?.abort();
+  }, []);
+
+  const rewatchMap = useMemo(() => buildRewatchIndex(reviews), [reviews]);
+
+  const filterOptions = useMemo(() => {
+    const years = Array.from(new Set(reviews.map((r) => r.watchedDate.slice(0, 4)))).sort((a, b) =>
+      b.localeCompare(a),
+    );
+    const venues = Array.from(new Set(reviews.map((r) => r.venue.trim()).filter(Boolean))).sort(
+      (a, b) => a.localeCompare(b, 'ko'),
+    );
+    const entityCounts = new Map<string, number>();
+    for (const r of reviews) {
+      for (const e of splitSelectionReasonEntities(r.selectionReason)) {
+        entityCounts.set(e, (entityCounts.get(e) ?? 0) + 1);
+      }
+    }
+    const entities = Array.from(entityCounts.entries())
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'ko'))
+      .slice(0, 40)
+      .map(([name]) => name);
+
+    return { years, venues, entities };
+  }, [reviews]);
+
+  const hasActiveFilters =
+    searchFilter.year !== 'all' ||
+    searchFilter.venue !== 'all' ||
+    searchFilter.entity !== 'all' ||
+    searchFilter.recommendation !== 'all' ||
+    searchFilter.rewatchOnly;
+
+  const filteredMatches = useMemo((): HybridSearchMatch[] => {
+    const preFiltered = reviews.filter((r) => {
+      if (searchFilter.year !== 'all' && r.watchedDate.slice(0, 4) !== searchFilter.year) {
+        return false;
+      }
+      if (searchFilter.venue !== 'all' && r.venue.trim() !== searchFilter.venue) {
+        return false;
+      }
+      if (searchFilter.entity !== 'all') {
+        const target = compactText(searchFilter.entity);
+        if (!compactText(r.selectionReason).includes(target)) {
+          return false;
+        }
+      }
+      if (searchFilter.recommendation === 'recommended' && r.recommendationStatus !== 'recommended') {
+        return false;
+      }
+      if (searchFilter.recommendation === 'hidden_tags' && !r.hideHashtagsOnCopy) {
+        return false;
+      }
+      if (
+        searchFilter.recommendation === 'not_recommended' &&
+        r.recommendationStatus !== 'not_recommended'
+      ) {
+        return false;
+      }
+      if (searchFilter.rewatchOnly) {
+        const info = rewatchMap.get(r.id);
+        if (!info || info.totalCount < 2) return false;
+      }
+      return true;
+    });
+
+    const trimmedQuery = searchFilter.query.trim();
+    const activeVector =
+      semanticState.vector && semanticState.query === trimmedQuery ? semanticState.vector : null;
+
+    const results = runHybridSearch(preFiltered, trimmedQuery, {
+      queryEmbedding: activeVector,
+      embeddingIndex: activeVector ? embeddingIndex : null,
+    });
+
+    const effectiveSort: ReviewSortOrder =
+      trimmedQuery.length > 0 && searchFilter.sortBy === 'date_desc'
+        ? 'relevance'
+        : searchFilter.sortBy;
+
+    if (effectiveSort === 'relevance' && trimmedQuery.length > 0) {
+      return results;
+    }
+
+    const sorted = [...results];
+    sorted.sort((a, b) => {
+      if (effectiveSort === 'date_asc') {
+        return a.review.watchedDate.localeCompare(b.review.watchedDate);
+      }
+      if (effectiveSort === 'title_asc') {
+        return a.review.title.localeCompare(b.review.title, 'ko');
+      }
+      const dateCmp = b.review.watchedDate.localeCompare(a.review.watchedDate);
+      if (dateCmp !== 0) return dateCmp;
+      return b.review.createdAt.localeCompare(a.review.createdAt);
+    });
+    return sorted;
+  }, [reviews, searchFilter, rewatchMap, semanticState, embeddingIndex]);
+
+  const selectedReview = useMemo(
+    () => reviews.find((r) => r.id === selectedReviewId) ?? null,
+    [reviews, selectedReviewId],
+  );
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      await deleteReview(deleteTarget.id);
+      if (selectedReviewId === deleteTarget.id) {
+        setSelectedReviewId(null);
+      }
+      showToast(`‘${deleteTarget.title}’ 후기를 삭제했습니다.`, 'info');
+      setDeleteTarget(null);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* 상단 고정 하이브리드 검색바 */}
+      <section className="space-y-3">
+        <HybridSearchBar
+          query={searchFilter.query}
+          onQueryChange={(val) => setSearchFilter({ query: val })}
+          onTriggerSemantic={() => void triggerSemanticFetch(searchFilter.query)}
+          semanticConfigured={semanticConfigured}
+          semanticLoading={semanticState.loading}
+          semanticActive={
+            Boolean(semanticState.vector) && semanticState.query === searchFilter.query.trim()
+          }
+          semanticError={semanticState.error}
+        />
+
+        {/* 연도 빠른 칩 + 상세 필터 토글 */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSearchFilter({ year: 'all' })}
+              className={`rounded-full px-3 py-1 text-xs font-bold transition-colors ${
+                searchFilter.year === 'all'
+                  ? 'bg-velvet text-white'
+                  : 'border border-subtle bg-surface text-secondary hover:text-primary'
+              }`}
+            >
+              전체
+            </button>
+            {filterOptions.years.map((year) => (
+              <button
+                key={year}
+                type="button"
+                onClick={() => setSearchFilter({ year })}
+                className={`rounded-full px-3 py-1 text-xs font-bold tabular-nums transition-colors ${
+                  searchFilter.year === year
+                    ? 'bg-velvet text-white'
+                    : 'border border-subtle bg-surface text-secondary hover:text-primary'
+                }`}
+              >
+                {year}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            {(hasActiveFilters || searchFilter.query) && (
+              <button
+                type="button"
+                onClick={resetSearchFilter}
+                className="inline-flex items-center gap-1 rounded-xl border border-subtle bg-elevated px-2.5 py-1.5 text-xs font-semibold text-secondary hover:text-primary"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                초기화
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setFiltersExpanded((v) => !v)}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
+                filtersExpanded || hasActiveFilters
+                  ? 'border-velvet/40 bg-velvet/10 text-velvet'
+                  : 'border-subtle bg-surface text-secondary hover:text-primary'
+              }`}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              필터 · 정렬
+            </button>
+          </div>
+        </div>
+
+        {/* 상세 필터 바 */}
+        {(filtersExpanded || hasActiveFilters) && (
+          <div className="grid gap-2.5 rounded-2xl border border-subtle bg-surface p-3.5 shadow-card sm:grid-cols-2 lg:grid-cols-5">
+            <select
+              aria-label="공연장 필터"
+              value={searchFilter.venue}
+              onChange={(e) => setSearchFilter({ venue: e.target.value })}
+              className="rounded-xl border border-subtle bg-elevated/60 px-3 py-2 text-xs font-medium text-primary focus:border-velvet focus:outline-none"
+            >
+              <option value="all">모든 공연장</option>
+              {filterOptions.venues.map((v) => (
+                <option key={v} value={v}>
+                  {v}
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="극단·인물 필터"
+              value={searchFilter.entity}
+              onChange={(e) => setSearchFilter({ entity: e.target.value })}
+              className="rounded-xl border border-subtle bg-elevated/60 px-3 py-2 text-xs font-medium text-primary focus:border-velvet focus:outline-none"
+            >
+              <option value="all">모든 극단 · 연출 · 배우</option>
+              {filterOptions.entities.map((ent) => (
+                <option key={ent} value={ent}>
+                  {ent}
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="추천 및 태그 상태 필터"
+              value={searchFilter.recommendation}
+              onChange={(e) =>
+                setSearchFilter({ recommendation: e.target.value as RecommendationFilter })
+              }
+              className="rounded-xl border border-subtle bg-elevated/60 px-3 py-2 text-xs font-medium text-primary focus:border-velvet focus:outline-none"
+            >
+              <option value="all">모든 후기 상태</option>
+              <option value="recommended">추천 명시 글</option>
+              <option value="hidden_tags">태그 비공개(부정) 글</option>
+              <option value="not_recommended">비추천·아쉬움 글</option>
+            </select>
+
+            <select
+              aria-label="정렬 기준"
+              value={searchFilter.sortBy}
+              onChange={(e) => setSearchFilter({ sortBy: e.target.value as ReviewSortOrder })}
+              className="rounded-xl border border-subtle bg-elevated/60 px-3 py-2 text-xs font-medium text-primary focus:border-velvet focus:outline-none"
+            >
+              <option value="date_desc">최신 관극일순 (검색 시 관련도순)</option>
+              <option value="relevance">관련도순</option>
+              <option value="date_asc">오래된 관극일순</option>
+              <option value="title_asc">작품명 가나다순</option>
+            </select>
+
+            <label className="flex cursor-pointer items-center justify-between rounded-xl border border-subtle bg-elevated/60 px-3 py-2 text-xs font-semibold text-primary">
+              <span>N차(2회 이상)만</span>
+              <input
+                type="checkbox"
+                checked={searchFilter.rewatchOnly}
+                onChange={(e) => setSearchFilter({ rewatchOnly: e.target.checked })}
+                className="h-4 w-4 accent-velvet"
+              />
+            </label>
+          </div>
+        )}
+      </section>
+
+      {/* 결과 요약 헤더 */}
+      <div className="flex items-center justify-between px-1 text-xs text-secondary">
+        <div className="flex items-center gap-1.5">
+          <Filter className="h-3.5 w-3.5 text-muted" />
+          <span className="tabular-nums">
+            총 <strong className="text-primary">{filteredMatches.length}</strong>편
+            {reviews.length !== filteredMatches.length ? ` (전체 ${reviews.length}편 중)` : ''}
+          </span>
+        </div>
+      </div>
+
+      {/* 후기 카드 리스트 */}
+      {filteredMatches.length === 0 ? (
+        <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-subtle bg-surface px-6 py-14 text-center">
+          <p className="text-sm font-bold text-primary">
+            {reviews.length === 0
+              ? '아직 기록된 관극 후기가 없습니다'
+              : '조건에 일치하는 관극 후기가 없습니다'}
+          </p>
+          <p className="mt-1 text-xs text-secondary">
+            {reviews.length === 0
+              ? '첫 관극 기록을 9단 포맷으로 작성하거나 설정에서 theater_db.json을 가져오세요.'
+              : '검색어나 필터 조건을 완화해 다시 찾아보세요.'}
+          </p>
+          <div className="mt-4 flex gap-2">
+            {reviews.length === 0 ? (
+              <button
+                type="button"
+                onClick={() => navigate('/compose')}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-velvet px-4 py-2 text-xs font-bold text-white hover:bg-velvet-hover"
+              >
+                <PenSquare className="h-3.5 w-3.5" />첫 후기 작성하기
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={resetSearchFilter}
+                className="rounded-xl border border-subtle bg-elevated px-4 py-2 text-xs font-bold text-primary"
+              >
+                필터 초기화
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {filteredMatches.map((match) => (
+            <ReviewCard
+              key={match.review.id}
+              review={match.review}
+              rewatchInfo={rewatchMap.get(match.review.id)}
+              maskPersonalCode={maskPersonalCode}
+              matchReasons={match.reasons}
+              snippet={match.snippet}
+              onOpenDetail={(id) => setSelectedReviewId(id)}
+              onCopied={(title) =>
+                showToast(`‘${title}’ 인스타 포맷을 클립보드에 복사했습니다.`, 'ok')
+              }
+            />
+          ))}
+        </div>
+      )}
+
+      {/* 후기 상세 시트 */}
+      <ReviewDetailSheet
+        review={selectedReview}
+        allReviews={reviews}
+        embeddingIndex={embeddingIndex}
+        maskPersonalCode={maskPersonalCode}
+        onClose={() => setSelectedReviewId(null)}
+        onSelectReview={(id) => setSelectedReviewId(id)}
+        onEdit={(id) => {
+          setSelectedReviewId(null);
+          navigate(`/compose?edit=${encodeURIComponent(id)}`);
+        }}
+        onRequestDelete={(rev) => setDeleteTarget(rev)}
+        onCopied={(title) =>
+          showToast(`‘${title}’ 인스타 포맷을 클립보드에 복사했습니다.`, 'ok')
+        }
+      />
+
+      {/* 삭제 확인 다이얼로그 (window.confirm 금지) */}
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="관극 후기 삭제"
+        message={
+          deleteTarget
+            ? `‘${deleteTarget.title}’ (${deleteTarget.watchedDate}) 후기를 삭제할까요?\n삭제된 기록은 최근 백업 스냅샷에서 복원할 수 있습니다.`
+            : ''
+        }
+        confirmLabel="삭제하기"
+        tone="danger"
+        busy={deleting}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setDeleteTarget(null)}
+      />
+    </div>
+  );
+}

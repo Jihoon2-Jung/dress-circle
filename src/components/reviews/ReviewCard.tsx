@@ -1,0 +1,213 @@
+import { Check, ClipboardCopy, Lock, MapPin, Sparkles, UserCheck } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { ReviewPhotoThumb } from '@/components/common/PhotoLightbox';
+import { copyTextToClipboard } from '@/services/formatter/clipboard';
+import {
+  formatDisplayWatchMeta,
+  formatReviewForInstagram,
+} from '@/services/formatter/instagramFormatter';
+import type { SearchSnippet } from '@/services/search/hybridSearch';
+import type { TheaterReview } from '@/types/schema';
+
+interface ReviewCardProps {
+  review: TheaterReview;
+  rewatchInfo?: { visitNumber: number; totalCount: number };
+  maskPersonalCode: boolean;
+  matchReasons?: string[];
+  snippet?: SearchSnippet | null;
+  onOpenDetail: (reviewId: string) => void;
+  onCopied?: (title: string) => void;
+}
+
+function renderHighlightedText(text: string, term: string): ReactNode {
+  if (!term || term.length < 1) return text;
+  const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const regex = new RegExp(`(${escaped})`, 'gi');
+  const parts = text.split(regex);
+  if (parts.length === 1) return text;
+  return parts.map((part, idx) =>
+    part.toLowerCase() === term.toLowerCase() ? (
+      <mark key={idx} className="rounded bg-spotlight/25 px-0.5 text-primary">
+        {part}
+      </mark>
+    ) : (
+      <span key={idx}>{part}</span>
+    ),
+  );
+}
+
+export function ReviewCard({
+  review,
+  rewatchInfo,
+  maskPersonalCode,
+  matchReasons = [],
+  snippet = null,
+  onOpenDetail,
+  onCopied,
+}: ReviewCardProps) {
+  const [copied, setCopied] = useState(false);
+
+  const previewBody =
+    review.critique.directionAndScript ||
+    review.critique.acting ||
+    review.critique.stagecraft ||
+    review.recommendation ||
+    '';
+
+  const handleCopy = async () => {
+    const formatted = formatReviewForInstagram(review);
+    const ok = await copyTextToClipboard(formatted);
+    if (ok) {
+      setCopied(true);
+      onCopied?.(review.title);
+      window.setTimeout(() => setCopied(false), 1800);
+    }
+  };
+
+  return (
+    <article className="group rounded-2xl border border-subtle bg-surface p-4 shadow-card transition-all hover:border-velvet/35 hover:shadow-card-hover sm:p-5">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 flex-1 space-y-1.5">
+          {/* 1행: 작품명 + N차 배지 + 태그 비공개 배지 */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => onOpenDetail(review.id)}
+              className="text-left text-base font-bold tracking-tight text-primary transition-colors group-hover:text-velvet sm:text-lg"
+            >
+              {review.title}
+            </button>
+
+            {rewatchInfo && rewatchInfo.totalCount >= 2 && (
+              <span className="inline-flex items-center rounded-full bg-spotlight/15 px-2 py-0.5 text-[11px] font-bold text-spotlight tabular-nums">
+                {rewatchInfo.visitNumber}/{rewatchInfo.totalCount}회차
+              </span>
+            )}
+
+            {review.hideHashtagsOnCopy && (
+              <span
+                className="inline-flex items-center gap-1 rounded-full bg-status-warn/15 px-2 py-0.5 text-[11px] font-semibold text-status-warn"
+                title="인스타 복사 시 해시태그 생략 설정됨 (앱 내부 검색 유지)"
+              >
+                <Lock className="h-3 w-3" />
+                태그 비공개
+              </span>
+            )}
+
+            {review.recommendationStatus === 'recommended' && (
+              <span className="inline-flex items-center rounded-full bg-status-ok/15 px-2 py-0.5 text-[11px] font-semibold text-status-ok">
+                추천
+              </span>
+            )}
+          </div>
+
+          {/* 2행: 관람일(코드) 시각 · 공연장 · 선택 이유 */}
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-secondary">
+            <span className="font-medium tabular-nums">
+              {formatDisplayWatchMeta(review, maskPersonalCode)}
+            </span>
+            <span className="text-subtle">·</span>
+            <span className="inline-flex items-center gap-1">
+              <MapPin className="h-3.5 w-3.5 shrink-0 text-muted" />
+              {review.venue}
+            </span>
+            {review.selectionReason && (
+              <>
+                <span className="text-subtle">·</span>
+                <span className="inline-flex items-center gap-1 text-secondary">
+                  <UserCheck className="h-3.5 w-3.5 shrink-0 text-muted" />
+                  <span className="line-clamp-1">{review.selectionReason}</span>
+                </span>
+              </>
+            )}
+          </div>
+        </div>
+
+        {review.photoFileIds && review.photoFileIds.length > 0 && (
+          <ReviewPhotoThumb
+            fileId={review.photoFileIds[0]}
+            alt={`${review.title} 사진`}
+            sizeClass="h-14 w-14 sm:h-16 sm:w-16"
+            onClick={() => onOpenDetail(review.id)}
+          />
+        )}
+      </div>
+
+      {/* 검색 매칭 이유 칩 + 하이라이트 스니펫 */}
+      {matchReasons.length > 0 && (
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+          {matchReasons.map((reason) => {
+            const isSemantic = reason.startsWith('맥락 유사도');
+            return (
+              <span
+                key={reason}
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                  isSemantic
+                    ? 'bg-spotlight/15 text-spotlight'
+                    : 'bg-velvet/10 text-velvet'
+                }`}
+              >
+                {isSemantic && <Sparkles className="h-3 w-3" />}
+                {reason}
+              </span>
+            );
+          })}
+        </div>
+      )}
+
+      {/* 3행: 한줄평(스포트라이트 인용) 또는 비평 미리보기 */}
+      <div className="mt-3 space-y-2">
+        {review.oneLiner ? (
+          <blockquote className="border-l-2 border-spotlight pl-3 text-sm font-medium leading-relaxed text-primary">
+            “{review.oneLiner}”
+          </blockquote>
+        ) : null}
+
+        {snippet && snippet.field !== 'title' && snippet.field !== 'oneLiner' ? (
+          <p className="line-clamp-2 text-xs leading-relaxed text-secondary">
+            {renderHighlightedText(snippet.text, snippet.matchedTerm)}
+          </p>
+        ) : previewBody ? (
+          <p className="line-clamp-2 text-sm leading-relaxed text-secondary">{previewBody}</p>
+        ) : null}
+      </div>
+
+      {/* 하단 액션 바 */}
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-subtle/80 pt-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {review.internalThemes.slice(0, 3).map((theme) => (
+            <span
+              key={theme}
+              className="rounded-md bg-elevated px-2 py-0.5 text-[11px] text-secondary"
+            >
+              {theme}
+            </span>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void handleCopy()}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-colors ${
+              copied
+                ? 'bg-status-ok text-white'
+                : 'bg-velvet text-white hover:bg-velvet-hover'
+            }`}
+          >
+            {copied ? <Check className="h-3.5 w-3.5" /> : <ClipboardCopy className="h-3.5 w-3.5" />}
+            {copied ? '복사됨' : '인스타 복사'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onOpenDetail(review.id)}
+            className="rounded-xl border border-subtle bg-elevated px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-canvas"
+          >
+            상세 보기
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+}

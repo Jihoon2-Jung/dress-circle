@@ -1,0 +1,64 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Dependencies & Build
+node_modules
+dist
+dist-ssr
+*.local
+.vitest
+
+# Editor / OS
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Cloudflare Wrangler Local State & Secrets
+.wrangler/
+.dev.vars
+workers/**/.wrangler/
+workers/**/.dev.vars
+
+# CRITICAL: Personal Theater Reviews, Instagram Export & Secrets (Public Repo Guardrail)
+theater_db*.json
+theater_embeddings*.json
+insta_theater_work/
+ai_prompts/
+ai_prompt_*.txt
+photo_bundle*/
+raw_photos/
+*.local.json
+.env
+.env.*
+!.env.example
+
+# Mobile Native Secrets & Signing Artifacts (Future Capacitor Guardrail)
+ios/App/Config/Local.xcconfig
+ios/DerivedData/
+ios/SourcePackages/
+ios/ipa_staging/
+*.ipa
+*.keystore
+*.jks
+keystore.properties
+*.p12
+*.mobileprovision
+GoogleService-Info.plist
+google-services.json

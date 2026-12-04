@@ -1,0 +1,1176 @@
+import { create } from 'zustand';
+import type {
+  RecommendationStatus,
+  TheaterDatabase,
+  TheaterEmbeddingIndex,
+  TheaterReview,
+  ThemeMode,
+} from '@/types/schema';
+import {
+  createEmptyEmbeddingIndex,
+  createEmptyTheaterDatabase,
+  parseTheaterDatabase,
+  parseTheaterEmbeddingIndex,
+  parseTheaterReview,
+} from '@/types/validation';
+import {
+  invalidateAuthToken,
+  isTokenValid,
+  requestGoogleSignIn,
+  restoreAuthSession,
+  signOutGoogle,
+} from '@/services/auth/googleAuth';
+import {
+  computeEmbeddingSyncStatus,
+  getDefaultWorkerUrlFromEnv,
+  syncReviewEmbeddings,
+} from '@/services/search/embeddingClient';
+import { compressReviewPhoto } from '@/services/media/imageProcessor';
+import {
+  clearAllPhotoCaches,
+  evictPhotoFromCache,
+  registerUploadedPhotoBlob,
+} from '@/services/media/photoLoader';
+import { GoogleDriveAdapter } from '@/services/storage/googleDriveAdapter';
+import {
+  clearAllComposeDrafts,
+  clearAllLocalBackups,
+  clearCachedEmbeddings,
+  clearCachedState,
+  loadCachedEmbeddings,
+  loadCachedState,
+  saveCachedEmbeddings,
+  saveCachedState,
+} from '@/services/storage/localCache';
+import { LocalOnlyAdapter } from '@/services/storage/localOnlyAdapter';
+import { formatBackupDateTimeStamp, syncEngine } from '@/services/storage/syncEngine';
+import {
+  AuthRequiredError,
+  ConflictError,
+  FileNotFoundError,
+  type BackupSnapshot,
+  type StorageAdapter,
+  type StorageMode,
+} from '@/services/storage/types';
+
+export type SyncStatus =
+  | 'idle'
+  | 'syncing'
+  | 'synced'
+  | 'offline_dirty'
+  | 'conflict'
+  | 'auth_required'
+  | 'error';
+
+export type RecommendationFilter = 'all' | 'recommended' | 'hidden_tags' | 'not_recommended';
+export type ReviewSortOrder = 'date_desc' | 'date_asc' | 'relevance' | 'title_asc';
+
+export interface SearchFilterState {
+  query: string;
+  year: string; // 'all' | '2026' | ...
+  venue: string; // 'all' | venue name
+  entity: string; // 'all' | troupe/person keyword
+  recommendation: RecommendationFilter;
+  rewatchOnly: boolean;
+  sortBy: ReviewSortOrder;
+}
+
+export interface ConflictInfo {
+  fileId: string;
+  expectedModifiedTime: string | null;
+  remoteModifiedTime: string;
+}
+
+export interface ToastMessage {
+  id: number;
+  message: string;
+  tone: 'info' | 'ok' | 'warn' | 'danger';
+}
+
+export interface ReviewInput {
+  title: string;
+  watchedDate: string;
+  personalCode: string;
+  showTime: string;
+  runtimeMin?: number | null;
+  venue: string;
+  selectionReason: string;
+  oneLiner?: string;
+  critique: {
+    directionAndScript: string;
+    acting: string;
+    stagecraft: string;
+  };
+  recommendation?: string;
+  recommendationStatus?: RecommendationStatus;
+  postscripts: string[];
+  hashtags: string[];
+  hideHashtagsOnCopy: boolean;
+  internalThemes: string[];
+  photoFileIds?: string[];
+}
+
+export interface BatchProgress {
+  running: boolean;
+  completed: number;
+  total: number;
+}
+
+const THEME_STORAGE_KEY = 'jh_dress_circle_theme';
+const MASK_CODE_STORAGE_KEY = 'jh_dress_circle_mask_code';
+
+export const DEFAULT_SEARCH_FILTER: SearchFilterState = {
+  query: '',
+  year: 'all',
+  venue: 'all',
+  entity: 'all',
+  recommendation: 'all',
+  rewatchOnly: false,
+  sortBy: 'date_desc',
+};
+
+function generateUuid(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `rev_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function readInitialTheme(): ThemeMode {
+  try {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === 'dark' || saved === 'light') return saved;
+  } catch {
+    // ignore
+  }
+  return 'light';
+}
+
+function readInitialMaskCode(): boolean {
+  try {
+    return localStorage.getItem(MASK_CODE_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function applyThemeToDom(theme: ThemeMode): void {
+  if (typeof document === 'undefined') return;
+  document.documentElement.dataset.theme = theme;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) {
+    meta.setAttribute('content', theme === 'dark' ? '#101013' : '#6B1D2F');
+  }
+}
+
+let driveAdapter: StorageAdapter = new GoogleDriveAdapter();
+let localAdapter: StorageAdapter = new LocalOnlyAdapter();
+let mutationRevision = 0;
+let toastSeq = 0;
+
+export function setStorageAdaptersForTest(adapters: {
+  drive?: StorageAdapter;
+  local?: StorageAdapter;
+}): void {
+  if (adapters.drive) driveAdapter = adapters.drive;
+  if (adapters.local) localAdapter = adapters.local;
+}
+
+function getAdapter(mode: StorageMode): StorageAdapter {
+  return mode === 'google_drive' ? driveAdapter : localAdapter;
+}
+
+interface TheaterStoreState {
+  isHydrated: boolean;
+  db: TheaterDatabase | null;
+  embeddingIndex: TheaterEmbeddingIndex;
+  storageMode: StorageMode;
+  fileId: string | null;
+  embeddingsFileId: string | null;
+  lastSyncedModifiedTime: string | null;
+  hasUnsyncedChanges: boolean;
+  hasUnsyncedEmbeddings: boolean;
+  syncStatus: SyncStatus;
+  syncError: string | null;
+  conflictInfo: ConflictInfo | null;
+  googleConnected: boolean;
+  authRevision: number;
+  theme: ThemeMode;
+  maskPersonalCode: boolean;
+  toast: ToastMessage | null;
+  embeddingProgress: BatchProgress;
+  photoBundleProgress: BatchProgress;
+  searchFilter: SearchFilterState;
+
+  hydrate: () => Promise<void>;
+  connectGoogleDrive: () => Promise<void>;
+  reauthenticateGoogle: () => Promise<void>;
+  startLocalTestMode: (initialDb?: TheaterDatabase) => Promise<void>;
+  signOutAndReset: () => Promise<void>;
+
+  pullFromRemote: (options?: { silent?: boolean; force?: boolean }) => Promise<boolean>;
+  flushPendingChanges: (options?: { forceOverwrite?: boolean }) => Promise<boolean>;
+
+  addReview: (input: ReviewInput) => Promise<TheaterReview>;
+  updateReview: (reviewId: string, input: ReviewInput) => Promise<TheaterReview>;
+  deleteReview: (reviewId: string) => Promise<void>;
+
+  importDatabase: (
+    raw: unknown,
+    mode: 'replace' | 'merge',
+  ) => Promise<{ addedCount: number; totalCount: number }>;
+  exportDatabaseJson: () => string;
+
+  setEmbeddingWorkerUrl: (url: string | null) => Promise<void>;
+  syncAllEmbeddings: () => Promise<{ generatedCount: number; skippedCount: number; prunedCount: number }>;
+  getEmbeddingStats: () => Promise<{ total: number; synced: number; staleOrMissingIds: string[] }>;
+
+  listBackups: () => Promise<BackupSnapshot[]>;
+  createManualBackup: () => Promise<BackupSnapshot>;
+  restoreBackup: (backupFileId: string) => Promise<void>;
+
+  uploadReviewPhoto: (file: Blob, originalName?: string) => Promise<string>;
+  deleteReviewPhoto: (fileId: string) => Promise<void>;
+  uploadPhotoBundle: (
+    files: File[],
+  ) => Promise<{ uploadedCount: number; linkedReviewCount: number; missingFiles: string[] }>;
+
+  setTheme: (theme: ThemeMode) => void;
+  toggleTheme: () => void;
+  toggleMaskPersonalCode: () => void;
+  showToast: (message: string, tone?: ToastMessage['tone']) => void;
+  clearToast: () => void;
+  setSearchFilter: (patch: Partial<SearchFilterState>) => void;
+  resetSearchFilter: () => void;
+}
+
+export const useTheaterStore = create<TheaterStoreState>((set, get) => {
+  const persistLocalSnapshot = async () => {
+    const state = get();
+    await saveCachedState({
+      data: state.db,
+      fileId: state.fileId,
+      lastSyncedModifiedTime: state.lastSyncedModifiedTime,
+      hasUnsyncedChanges: state.hasUnsyncedChanges,
+      embeddingsFileId: state.embeddingsFileId,
+      hasUnsyncedEmbeddings: state.hasUnsyncedEmbeddings,
+      storageMode: state.storageMode,
+    });
+  };
+
+  const getEffectiveWorkerUrl = (): string | null => {
+    const fromDb = get().db?.metadata.embeddingWorkerUrl?.trim();
+    if (fromDb) return fromDb;
+    return getDefaultWorkerUrlFromEnv();
+  };
+
+  const pushEmbeddingsIfPossible = async () => {
+    const state = get();
+    if (!state.hasUnsyncedEmbeddings) return;
+    if (state.storageMode === 'google_drive' && !isTokenValid()) return;
+    const adapter = getAdapter(state.storageMode);
+    try {
+      const saved = await syncEngine.saveEmbeddingsWithMutex(
+        adapter,
+        state.embeddingsFileId,
+        state.embeddingIndex,
+      );
+      set({
+        embeddingsFileId: saved.fileId,
+        hasUnsyncedEmbeddings: false,
+      });
+      await persistLocalSnapshot();
+    } catch (err) {
+      if (err instanceof AuthRequiredError) {
+        set({ syncStatus: 'auth_required', syncError: err.message });
+      }
+    }
+  };
+
+  const maybeEmbedSingleReviewInBackground = (reviewId: string) => {
+    const workerUrl = getEffectiveWorkerUrl();
+    if (!workerUrl) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+
+    void (async () => {
+      const state = get();
+      if (!state.db) return;
+      const target = state.db.reviews.find((r) => r.id === reviewId);
+      if (!target) return;
+      try {
+        const res = await syncReviewEmbeddings([target], state.embeddingIndex, workerUrl);
+        if (res.generatedCount > 0) {
+          const latestIndex = get().embeddingIndex;
+          const mergedIndex: TheaterEmbeddingIndex = {
+            schemaVersion: 1,
+            model: '@cf/baai/bge-m3',
+            records: {
+              ...latestIndex.records,
+              [reviewId]: res.index.records[reviewId],
+            },
+          };
+          set({
+            embeddingIndex: mergedIndex,
+            hasUnsyncedEmbeddings: true,
+          });
+          await saveCachedEmbeddings(mergedIndex);
+          await persistLocalSnapshot();
+          await pushEmbeddingsIfPossible();
+        }
+      } catch {
+        // 임베딩 실패는 저장을 막지 않음 — 오프라인 키워드 폴백 유지
+      }
+    })();
+  };
+
+  const commitDbMutation = async (nextDb: TheaterDatabase): Promise<void> => {
+    const validated = parseTheaterDatabase(nextDb);
+    mutationRevision += 1;
+
+    set({
+      db: validated,
+      hasUnsyncedChanges: true,
+      syncStatus: 'offline_dirty',
+      syncError: null,
+    });
+    await persistLocalSnapshot();
+    await get().flushPendingChanges();
+  };
+
+  return {
+    isHydrated: false,
+    db: null,
+    embeddingIndex: createEmptyEmbeddingIndex(),
+    storageMode: 'local_test',
+    fileId: null,
+    embeddingsFileId: null,
+    lastSyncedModifiedTime: null,
+    hasUnsyncedChanges: false,
+    hasUnsyncedEmbeddings: false,
+    syncStatus: 'idle',
+    syncError: null,
+    conflictInfo: null,
+    googleConnected: false,
+    authRevision: 0,
+    theme: readInitialTheme(),
+    maskPersonalCode: readInitialMaskCode(),
+    toast: null,
+    embeddingProgress: { running: false, completed: 0, total: 0 },
+    photoBundleProgress: { running: false, completed: 0, total: 0 },
+    searchFilter: { ...DEFAULT_SEARCH_FILTER },
+
+    hydrate: async () => {
+      applyThemeToDom(get().theme);
+      const [cached, cachedEmbeddings] = await Promise.all([
+        loadCachedState(),
+        loadCachedEmbeddings(),
+      ]);
+
+      let parsedDb: TheaterDatabase | null = null;
+      if (cached?.data) {
+        try {
+          parsedDb = parseTheaterDatabase(cached.data);
+        } catch {
+          parsedDb = null;
+        }
+      }
+
+      let parsedEmbeddings = createEmptyEmbeddingIndex();
+      if (cachedEmbeddings) {
+        try {
+          parsedEmbeddings = parseTheaterEmbeddingIndex(cachedEmbeddings);
+        } catch {
+          parsedEmbeddings = createEmptyEmbeddingIndex();
+        }
+      }
+
+      const mode: StorageMode = cached?.storageMode ?? 'local_test';
+      const dirty = Boolean(cached?.hasUnsyncedChanges);
+
+      let hasValidGoogleToken = isTokenValid();
+      if (mode === 'google_drive' && !hasValidGoogleToken) {
+        const restored = await restoreAuthSession().catch(() => null);
+        hasValidGoogleToken = Boolean(restored);
+      }
+
+      set({
+        isHydrated: true,
+        db: parsedDb,
+        embeddingIndex: parsedEmbeddings,
+        storageMode: mode,
+        fileId: cached?.fileId ?? null,
+        embeddingsFileId: cached?.embeddingsFileId ?? null,
+        lastSyncedModifiedTime: cached?.lastSyncedModifiedTime ?? null,
+        hasUnsyncedChanges: dirty,
+        hasUnsyncedEmbeddings: Boolean(cached?.hasUnsyncedEmbeddings),
+        googleConnected: mode === 'google_drive' && hasValidGoogleToken,
+        syncStatus: !parsedDb
+          ? 'idle'
+          : dirty
+            ? 'offline_dirty'
+            : mode === 'google_drive' && !hasValidGoogleToken
+              ? 'auth_required'
+              : 'synced',
+      });
+
+      if (parsedDb && mode === 'google_drive' && hasValidGoogleToken) {
+        if (dirty) {
+          void get().flushPendingChanges();
+        } else {
+          void get().pullFromRemote({ silent: true });
+        }
+      }
+    },
+
+    connectGoogleDrive: async () => {
+      await requestGoogleSignIn('consent');
+      set((s) => ({
+        storageMode: 'google_drive',
+        googleConnected: true,
+        authRevision: s.authRevision + 1,
+        syncStatus: 'syncing',
+        syncError: null,
+      }));
+
+      const adapter = getAdapter('google_drive');
+      try {
+        const existing = await adapter.findDbFile();
+        if (existing) {
+          const loaded = await adapter.loadDb(existing.fileId);
+          let loadedIndex = createEmptyEmbeddingIndex();
+          let embFileId: string | null = null;
+          try {
+            const embMeta = await adapter.findEmbeddingsFile();
+            if (embMeta) {
+              const embLoaded = await adapter.loadEmbeddings(embMeta.fileId);
+              loadedIndex = embLoaded.index;
+              embFileId = embMeta.fileId;
+            }
+          } catch {
+            // 임베딩 파일 손상/미존재 시 빈 인덱스로 진행
+          }
+
+          set({
+            db: loaded.data,
+            embeddingIndex: loadedIndex,
+            fileId: existing.fileId,
+            embeddingsFileId: embFileId,
+            lastSyncedModifiedTime: loaded.modifiedTime,
+            hasUnsyncedChanges: false,
+            hasUnsyncedEmbeddings: false,
+            syncStatus: 'synced',
+            syncError: null,
+            conflictInfo: null,
+          });
+          await saveCachedEmbeddings(loadedIndex);
+          await persistLocalSnapshot();
+          get().showToast(`Google Drive에서 ${loaded.data.reviews.length}건의 관극 기록을 불러왔습니다.`, 'ok');
+          return;
+        }
+
+        // 원격 DB가 없으면 현재 로컬 DB(또는 신규 빈 DB)를 최초 업로드
+        const initial = get().db ?? createEmptyTheaterDatabase();
+        const saved = await syncEngine.saveWithPolicy(adapter, {
+          fileId: null,
+          data: initial,
+          expectedModifiedTime: null,
+        });
+        set({
+          db: saved.savedData,
+          fileId: saved.fileId,
+          lastSyncedModifiedTime: saved.modifiedTime,
+          hasUnsyncedChanges: false,
+          syncStatus: 'synced',
+          syncError: null,
+          conflictInfo: null,
+        });
+        await persistLocalSnapshot();
+        get().showToast('Google Drive(JH_Dress_Circle) 저장소를 생성하고 연결했습니다.', 'ok');
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Google Drive 연결 중 오류가 발생했습니다.';
+        set({
+          syncStatus: err instanceof AuthRequiredError ? 'auth_required' : 'error',
+          syncError: message,
+        });
+        throw err;
+      }
+    },
+
+    reauthenticateGoogle: async () => {
+      await requestGoogleSignIn('');
+      set((s) => ({
+        googleConnected: true,
+        authRevision: s.authRevision + 1,
+        syncError: null,
+      }));
+      if (get().hasUnsyncedChanges) {
+        await get().flushPendingChanges();
+      } else {
+        await get().pullFromRemote({ silent: true });
+      }
+      if (get().hasUnsyncedEmbeddings) {
+        await pushEmbeddingsIfPossible();
+      }
+      get().showToast('구글 재인증 및 동기화를 완료했습니다.', 'ok');
+    },
+
+    startLocalTestMode: async (initialDb?: TheaterDatabase) => {
+      const targetDb = initialDb
+        ? parseTheaterDatabase(initialDb)
+        : get().db ?? createEmptyTheaterDatabase();
+      const adapter = getAdapter('local_test');
+      const saved = await syncEngine.saveWithPolicy(adapter, {
+        fileId: null,
+        data: targetDb,
+        expectedModifiedTime: null,
+      });
+      set({
+        db: saved.savedData,
+        storageMode: 'local_test',
+        fileId: saved.fileId,
+        lastSyncedModifiedTime: saved.modifiedTime,
+        hasUnsyncedChanges: false,
+        syncStatus: 'synced',
+        syncError: null,
+        conflictInfo: null,
+        googleConnected: false,
+      });
+      await persistLocalSnapshot();
+      get().showToast('로컬 테스트 모드로 시작했습니다.', 'info');
+    },
+
+    signOutAndReset: async () => {
+      await signOutGoogle();
+      invalidateAuthToken();
+      if (driveAdapter instanceof GoogleDriveAdapter) {
+        driveAdapter.resetWorkspaceCache();
+      }
+      if (localAdapter instanceof LocalOnlyAdapter) {
+        localAdapter.reset();
+      }
+      await Promise.all([
+        clearCachedState(),
+        clearCachedEmbeddings(),
+        clearAllLocalBackups(),
+        clearAllPhotoCaches(),
+        clearAllComposeDrafts(),
+      ]);
+      mutationRevision += 1;
+      set({
+        db: null,
+        embeddingIndex: createEmptyEmbeddingIndex(),
+        storageMode: 'local_test',
+        fileId: null,
+        embeddingsFileId: null,
+        lastSyncedModifiedTime: null,
+        hasUnsyncedChanges: false,
+        hasUnsyncedEmbeddings: false,
+        syncStatus: 'idle',
+        syncError: null,
+        conflictInfo: null,
+        googleConnected: false,
+        searchFilter: { ...DEFAULT_SEARCH_FILTER },
+      });
+    },
+
+    pullFromRemote: async (options = {}) => {
+      const state = get();
+      if (!state.db) return false;
+      // 미동기화 로컬 변경이 있을 때 자동 Pull 덮어쓰기 차단 (SPEC_2 §4)
+      if (state.hasUnsyncedChanges && !options.force) {
+        return false;
+      }
+      if (state.storageMode === 'google_drive' && !isTokenValid()) {
+        set({ syncStatus: 'auth_required' });
+        return false;
+      }
+
+      const adapter = getAdapter(state.storageMode);
+      const startRevision = mutationRevision;
+      if (!options.silent) {
+        set({ syncStatus: 'syncing', syncError: null });
+      }
+
+      try {
+        let targetFileId = state.fileId;
+        if (!targetFileId) {
+          const found = await adapter.findDbFile();
+          if (!found) {
+            set({ syncStatus: 'synced' });
+            return false;
+          }
+          targetFileId = found.fileId;
+        }
+
+        const remoteMod = await adapter.getFileModifiedTime(targetFileId);
+        if (!options.force && remoteMod && remoteMod === state.lastSyncedModifiedTime) {
+          set({ syncStatus: 'synced', syncError: null });
+          return false;
+        }
+
+        const loaded = await adapter.loadDb(targetFileId);
+        if (!options.force && (mutationRevision !== startRevision || get().hasUnsyncedChanges)) {
+          return false;
+        }
+
+        let nextEmbeddings = get().embeddingIndex;
+        let nextEmbFileId = get().embeddingsFileId;
+        if (!get().hasUnsyncedEmbeddings) {
+          try {
+            const embMeta = await adapter.findEmbeddingsFile();
+            if (embMeta) {
+              const embLoaded = await adapter.loadEmbeddings(embMeta.fileId);
+              nextEmbeddings = embLoaded.index;
+              nextEmbFileId = embMeta.fileId;
+              await saveCachedEmbeddings(nextEmbeddings);
+            }
+          } catch {
+            // ignore embedding pull failure
+          }
+        }
+
+        set({
+          db: loaded.data,
+          embeddingIndex: nextEmbeddings,
+          fileId: targetFileId,
+          embeddingsFileId: nextEmbFileId,
+          lastSyncedModifiedTime: loaded.modifiedTime,
+          hasUnsyncedChanges: false,
+          syncStatus: 'synced',
+          syncError: null,
+          conflictInfo: null,
+        });
+        await persistLocalSnapshot();
+        if (!options.silent) {
+          get().showToast('최신 관극 데이터를 동기화했습니다.', 'ok');
+        }
+        return true;
+      } catch (err) {
+        if (err instanceof AuthRequiredError) {
+          set({ syncStatus: 'auth_required', syncError: err.message });
+          return false;
+        }
+        if (err instanceof FileNotFoundError) {
+          set({ fileId: null, syncStatus: 'error', syncError: err.message });
+          return false;
+        }
+        const message = err instanceof Error ? err.message : '동기화 조회 중 오류가 발생했습니다.';
+        set({ syncStatus: 'error', syncError: message });
+        return false;
+      }
+    },
+
+    flushPendingChanges: async (options = {}) => {
+      const initialState = get();
+      if (!initialState.db) return false;
+      if (initialState.storageMode === 'google_drive' && !isTokenValid()) {
+        set({
+          syncStatus: 'auth_required',
+          syncError: '구글 인증이 만료되어 로컬에 임시 저장되었습니다. 재인증 후 자동 반영됩니다.',
+        });
+        return false;
+      }
+      if (
+        initialState.storageMode === 'google_drive' &&
+        typeof navigator !== 'undefined' &&
+        navigator.onLine === false
+      ) {
+        set({ syncStatus: 'offline_dirty' });
+        return false;
+      }
+
+      const adapter = getAdapter(initialState.storageMode);
+      set({ syncStatus: 'syncing', syncError: null });
+
+      let capturedRevision = mutationRevision;
+
+      try {
+        const result = await syncEngine.saveWithPolicy(adapter, () => {
+          const latest = get();
+          if (!latest.db) return null;
+          capturedRevision = mutationRevision;
+          return {
+            fileId: latest.fileId,
+            data: latest.db,
+            expectedModifiedTime: latest.lastSyncedModifiedTime,
+            forceOverwrite: options.forceOverwrite,
+          };
+        });
+
+        const hasNewerMutation = mutationRevision !== capturedRevision;
+        set((s) => ({
+          db: hasNewerMutation ? s.db : result.savedData,
+          fileId: result.fileId,
+          lastSyncedModifiedTime: result.modifiedTime,
+          hasUnsyncedChanges: hasNewerMutation,
+          syncStatus: hasNewerMutation ? 'offline_dirty' : 'synced',
+          syncError: null,
+          conflictInfo: null,
+        }));
+        await persistLocalSnapshot();
+
+        if (hasNewerMutation) {
+          return get().flushPendingChanges();
+        }
+        return true;
+      } catch (err) {
+        if (err instanceof ConflictError) {
+          set({
+            syncStatus: 'conflict',
+            syncError: err.message,
+            conflictInfo: {
+              fileId: err.fileId,
+              expectedModifiedTime: err.expectedModifiedTime,
+              remoteModifiedTime: err.remoteModifiedTime,
+            },
+          });
+          return false;
+        }
+        if (err instanceof AuthRequiredError) {
+          set({ syncStatus: 'auth_required', syncError: err.message });
+          return false;
+        }
+        if (err instanceof FileNotFoundError) {
+          set({
+            fileId: null,
+            lastSyncedModifiedTime: null,
+            syncStatus: 'offline_dirty',
+            syncError: err.message,
+          });
+          return false;
+        }
+        const message = err instanceof Error ? err.message : '클라우드 저장에 실패했습니다.';
+        set({ syncStatus: 'offline_dirty', syncError: message });
+        return false;
+      }
+    },
+
+    addReview: async (input) => {
+      const currentDb = get().db ?? createEmptyTheaterDatabase();
+      const nowIso = new Date().toISOString();
+      const review = parseTheaterReview({
+        ...input,
+        id: generateUuid(),
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      });
+
+      const nextDb: TheaterDatabase = {
+        ...currentDb,
+        metadata: {
+          ...currentDb.metadata,
+          lastModifiedAt: nowIso,
+        },
+        reviews: [review, ...currentDb.reviews],
+      };
+
+      await commitDbMutation(nextDb);
+      maybeEmbedSingleReviewInBackground(review.id);
+      return review;
+    },
+
+    updateReview: async (reviewId, input) => {
+      const currentDb = get().db;
+      if (!currentDb) {
+        throw new Error('데이터베이스가 초기화되지 않았습니다.');
+      }
+      const existing = currentDb.reviews.find((r) => r.id === reviewId);
+      if (!existing) {
+        throw new Error('수정 대상 관극 후기를 찾을 수 없습니다.');
+      }
+
+      const nowIso = new Date().toISOString();
+      const updated = parseTheaterReview({
+        ...existing,
+        ...input,
+        id: existing.id,
+        sourceMeta: existing.sourceMeta,
+        createdAt: existing.createdAt,
+        updatedAt: nowIso,
+      });
+
+      const nextDb: TheaterDatabase = {
+        ...currentDb,
+        metadata: {
+          ...currentDb.metadata,
+          lastModifiedAt: nowIso,
+        },
+        reviews: currentDb.reviews.map((r) => (r.id === reviewId ? updated : r)),
+      };
+
+      await commitDbMutation(nextDb);
+      maybeEmbedSingleReviewInBackground(updated.id);
+      return updated;
+    },
+
+    deleteReview: async (reviewId) => {
+      const currentDb = get().db;
+      if (!currentDb) return;
+      const target = currentDb.reviews.find((r) => r.id === reviewId);
+      if (!target) return;
+
+      const nowIso = new Date().toISOString();
+      const nextDb: TheaterDatabase = {
+        ...currentDb,
+        metadata: {
+          ...currentDb.metadata,
+          lastModifiedAt: nowIso,
+        },
+        reviews: currentDb.reviews.filter((r) => r.id !== reviewId),
+      };
+
+      // 임베딩 레코드도 함께 정리
+      const curIndex = get().embeddingIndex;
+      if (curIndex.records[reviewId]) {
+        const nextRecords = { ...curIndex.records };
+        delete nextRecords[reviewId];
+        const nextIndex: TheaterEmbeddingIndex = {
+          ...curIndex,
+          records: nextRecords,
+        };
+        set({ embeddingIndex: nextIndex, hasUnsyncedEmbeddings: true });
+        await saveCachedEmbeddings(nextIndex);
+      }
+
+      await commitDbMutation(nextDb);
+
+      // 첨부 사진 캐시 정리 (Drive 삭제는 실패해도 후기 삭제 롤백하지 않음)
+      if (target.photoFileIds && target.photoFileIds.length > 0) {
+        const adapter = getAdapter(get().storageMode);
+        for (const fid of target.photoFileIds) {
+          if (fid.startsWith('bundle:')) continue;
+          await evictPhotoFromCache(fid);
+          void adapter.deletePhoto(fid).catch(() => undefined);
+        }
+      }
+
+      void pushEmbeddingsIfPossible();
+    },
+
+    importDatabase: async (raw, mode) => {
+      const imported = parseTheaterDatabase(raw);
+      const currentDb = get().db ?? createEmptyTheaterDatabase();
+      const nowIso = new Date().toISOString();
+
+      let nextReviews: TheaterReview[];
+      let addedCount: number;
+
+      if (mode === 'replace') {
+        nextReviews = imported.reviews;
+        addedCount = imported.reviews.length;
+      } else {
+        const existingIds = new Set(currentDb.reviews.map((r) => r.id));
+        const existingPostKeys = new Set(
+          currentDb.reviews
+            .map((r) => r.sourceMeta?.postKey)
+            .filter((k): k is string => Boolean(k)),
+        );
+        const newOnly = imported.reviews.filter((r) => {
+          if (existingIds.has(r.id)) return false;
+          if (r.sourceMeta?.postKey && existingPostKeys.has(r.sourceMeta.postKey)) return false;
+          return true;
+        });
+        nextReviews = [...newOnly, ...currentDb.reviews];
+        addedCount = newOnly.length;
+      }
+
+      const nextDb: TheaterDatabase = {
+        metadata: {
+          ...currentDb.metadata,
+          embeddingWorkerUrl:
+            currentDb.metadata.embeddingWorkerUrl ?? imported.metadata.embeddingWorkerUrl ?? null,
+          lastModifiedAt: nowIso,
+        },
+        reviews: nextReviews,
+      };
+
+      await commitDbMutation(nextDb);
+      return { addedCount, totalCount: nextReviews.length };
+    },
+
+    exportDatabaseJson: () => {
+      const db = get().db ?? createEmptyTheaterDatabase();
+      return JSON.stringify(db, null, 2);
+    },
+
+    setEmbeddingWorkerUrl: async (url) => {
+      const currentDb = get().db;
+      if (!currentDb) return;
+      const cleaned = url?.trim() ? url.trim() : null;
+      const nextDb: TheaterDatabase = {
+        ...currentDb,
+        metadata: {
+          ...currentDb.metadata,
+          embeddingWorkerUrl: cleaned,
+          lastModifiedAt: new Date().toISOString(),
+        },
+      };
+      await commitDbMutation(nextDb);
+    },
+
+    syncAllEmbeddings: async () => {
+      const state = get();
+      if (!state.db) {
+        return { generatedCount: 0, skippedCount: 0, prunedCount: 0 };
+      }
+      const workerUrl = getEffectiveWorkerUrl();
+      if (!workerUrl) {
+        throw new Error('Cloudflare Workers AI 프록시 URL이 설정되지 않았습니다.');
+      }
+
+      set({
+        embeddingProgress: { running: true, completed: 0, total: state.db.reviews.length },
+      });
+
+      try {
+        const result = await syncReviewEmbeddings(
+          state.db.reviews,
+          state.embeddingIndex,
+          workerUrl,
+          {
+            onProgress: (progress) => {
+              set({
+                embeddingProgress: {
+                  running: true,
+                  completed: progress.completed,
+                  total: progress.total,
+                },
+              });
+            },
+          },
+        );
+
+        set({
+          embeddingIndex: result.index,
+          hasUnsyncedEmbeddings: result.generatedCount > 0 || result.prunedCount > 0,
+        });
+        await saveCachedEmbeddings(result.index);
+        await persistLocalSnapshot();
+        await pushEmbeddingsIfPossible();
+
+        return {
+          generatedCount: result.generatedCount,
+          skippedCount: result.skippedCount,
+          prunedCount: result.prunedCount,
+        };
+      } finally {
+        set({ embeddingProgress: { running: false, completed: 0, total: 0 } });
+      }
+    },
+
+    getEmbeddingStats: async () => {
+      const state = get();
+      const reviews = state.db?.reviews ?? [];
+      return computeEmbeddingSyncStatus(reviews, state.embeddingIndex);
+    },
+
+    listBackups: async () => {
+      const adapter = getAdapter(get().storageMode);
+      return adapter.listBackups();
+    },
+
+    createManualBackup: async () => {
+      const state = get();
+      if (!state.db) {
+        throw new Error('백업할 관극 데이터가 없습니다.');
+      }
+      const adapter = getAdapter(state.storageMode);
+      const fileName = `theater_db_manual_${formatBackupDateTimeStamp(new Date())}.json`;
+      const snapshot = await syncEngine.enqueue(() => adapter.createBackup(state.db!, fileName));
+      get().showToast(`수동 백업(${snapshot.name})을 저장했습니다.`, 'ok');
+      return snapshot;
+    },
+
+    restoreBackup: async (backupFileId) => {
+      const state = get();
+      const adapter = getAdapter(state.storageMode);
+      const result = await syncEngine.restoreBackupSafely(adapter, {
+        currentData: state.db,
+        backupFileId,
+        fileId: state.fileId,
+        expectedModifiedTime: state.lastSyncedModifiedTime,
+      });
+      mutationRevision += 1;
+      set({
+        db: result.savedData,
+        fileId: result.fileId,
+        lastSyncedModifiedTime: result.modifiedTime,
+        hasUnsyncedChanges: false,
+        syncStatus: 'synced',
+        syncError: null,
+        conflictInfo: null,
+      });
+      await persistLocalSnapshot();
+      get().showToast('백업 스냅샷을 안전하게 복원했습니다. (이전 데이터는 pre_restore 백업에 보존)', 'ok');
+    },
+
+    uploadReviewPhoto: async (file, originalName) => {
+      const processed = await compressReviewPhoto(file);
+      const safeBase = (originalName ?? 'theater_photo')
+        .replace(/\.[^.]+$/, '')
+        .replace(/[^a-zA-Z0-9_-]/g, '_')
+        .slice(0, 40);
+      const fileName = `${safeBase || 'photo'}_${Date.now()}.${processed.extension}`;
+      const adapter = getAdapter(get().storageMode);
+      const { fileId } = await adapter.uploadPhoto(processed.blob, fileName);
+      await registerUploadedPhotoBlob(fileId, processed.blob);
+      return fileId;
+    },
+
+    deleteReviewPhoto: async (fileId) => {
+      if (!fileId || fileId.startsWith('bundle:')) return;
+      const adapter = getAdapter(get().storageMode);
+      await evictPhotoFromCache(fileId);
+      await adapter.deletePhoto(fileId);
+    },
+
+    uploadPhotoBundle: async (files) => {
+      const state = get();
+      if (!state.db) {
+        throw new Error('먼저 theater_db.json을 가져온 뒤 사진 번들을 업로드해 주세요.');
+      }
+
+      const fileMap = new Map<string, File>();
+      for (const f of files) {
+        fileMap.set(f.name, f);
+        if (f.webkitRelativePath) {
+          const base = f.webkitRelativePath.split('/').pop();
+          if (base) fileMap.set(base, f);
+        }
+      }
+
+      // bundle:<filename> 마커를 가진 모든 파일명 수집
+      const neededFilenames = new Set<string>();
+      for (const review of state.db.reviews) {
+        for (const fid of review.photoFileIds ?? []) {
+          if (fid.startsWith('bundle:')) {
+            neededFilenames.add(fid.slice('bundle:'.length));
+          }
+        }
+      }
+
+      const toUpload: Array<{ markerName: string; file: File }> = [];
+      const missingFiles: string[] = [];
+      for (const name of neededFilenames) {
+        const found = fileMap.get(name);
+        if (found) {
+          toUpload.push({ markerName: name, file: found });
+        } else {
+          missingFiles.push(name);
+        }
+      }
+
+      set({
+        photoBundleProgress: { running: true, completed: 0, total: toUpload.length },
+      });
+
+      const uploadedMap = new Map<string, string>();
+      const adapter = getAdapter(state.storageMode);
+
+      try {
+        const CONCURRENCY = 4;
+        let completed = 0;
+
+        for (let i = 0; i < toUpload.length; i += CONCURRENCY) {
+          const chunk = toUpload.slice(i, i + CONCURRENCY);
+          await Promise.all(
+            chunk.map(async ({ markerName, file }) => {
+              const { fileId } = await adapter.uploadPhoto(file, markerName);
+              await registerUploadedPhotoBlob(fileId, file);
+              uploadedMap.set(markerName, fileId);
+              completed += 1;
+              set({
+                photoBundleProgress: { running: true, completed, total: toUpload.length },
+              });
+            }),
+          );
+        }
+
+        if (uploadedMap.size === 0) {
+          return { uploadedCount: 0, linkedReviewCount: 0, missingFiles };
+        }
+
+        let linkedReviewCount = 0;
+        const latestDb = get().db!;
+        const nowIso = new Date().toISOString();
+        const updatedReviews = latestDb.reviews.map((review) => {
+          if (!review.photoFileIds?.some((fid) => fid.startsWith('bundle:'))) {
+            return review;
+          }
+          let changed = false;
+          const nextPhotoIds = review.photoFileIds.map((fid) => {
+            if (!fid.startsWith('bundle:')) return fid;
+            const name = fid.slice('bundle:'.length);
+            const mapped = uploadedMap.get(name);
+            if (mapped) {
+              changed = true;
+              return mapped;
+            }
+            return fid;
+          });
+          if (changed) {
+            linkedReviewCount += 1;
+            return { ...review, photoFileIds: nextPhotoIds, updatedAt: nowIso };
+          }
+          return review;
+        });
+
+        await commitDbMutation({
+          ...latestDb,
+          metadata: { ...latestDb.metadata, lastModifiedAt: nowIso },
+          reviews: updatedReviews,
+        });
+
+        return {
+          uploadedCount: uploadedMap.size,
+          linkedReviewCount,
+          missingFiles,
+        };
+      } finally {
+        set({ photoBundleProgress: { running: false, completed: 0, total: 0 } });
+      }
+    },
+
+    setTheme: (theme) => {
+      applyThemeToDom(theme);
+      try {
+        localStorage.setItem(THEME_STORAGE_KEY, theme);
+      } catch {
+        // ignore
+      }
+      set({ theme });
+    },
+
+    toggleTheme: () => {
+      const next: ThemeMode = get().theme === 'dark' ? 'light' : 'dark';
+      get().setTheme(next);
+    },
+
+    toggleMaskPersonalCode: () => {
+      const next = !get().maskPersonalCode;
+      try {
+        localStorage.setItem(MASK_CODE_STORAGE_KEY, next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      set({ maskPersonalCode: next });
+    },
+
+    showToast: (message, tone = 'info') => {
+      toastSeq += 1;
+      set({ toast: { id: toastSeq, message, tone } });
+    },
+
+    clearToast: () => set({ toast: null }),
+
+    setSearchFilter: (patch) =>
+      set((s) => ({
+        searchFilter: { ...s.searchFilter, ...patch },
+      })),
+
+    resetSearchFilter: () =>
+      set({
+        searchFilter: { ...DEFAULT_SEARCH_FILTER },
+      }),
+  };
+});
