@@ -136,7 +136,6 @@ export function ReviewsPage() {
     }
     const entities = Array.from(entityCounts.entries())
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'ko'))
-      .slice(0, 40)
       .map(([name]) => name);
 
     return { years, venues, entities };

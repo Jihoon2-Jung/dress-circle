@@ -1,8 +1,36 @@
-import { Building2, Calendar, History, Sparkles, Ticket, Users } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import {
+  Building2,
+  Calendar,
+  ChevronDown,
+  ChevronUp,
+  History,
+  Search,
+  Sparkles,
+  Ticket,
+  Users,
+  X,
+} from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { computeArchiveStats } from '@/services/analytics/archiveCalculator';
+import { computeArchiveStats, type CountItem } from '@/services/analytics/archiveCalculator';
+import { compactText, extractInitialConsonants } from '@/services/search/hybridSearch';
 import { DEFAULT_SEARCH_FILTER, useTheaterStore } from '@/store/useTheaterStore';
+
+const INITIAL_VENUES_COUNT = 10;
+const INITIAL_ENTITIES_COUNT = 12;
+
+function filterCountItems(items: CountItem[], query: string): CountItem[] {
+  const qCompact = compactText(query);
+  const qCho = extractInitialConsonants(query);
+  if (!qCompact) return items;
+  return items.filter((item) => {
+    const labelCompact = compactText(item.label);
+    return (
+      labelCompact.includes(qCompact) ||
+      (qCho.length > 0 && extractInitialConsonants(item.label).includes(qCho))
+    );
+  });
+}
 
 export function ArchivePage() {
   const navigate = useNavigate();
@@ -10,6 +38,12 @@ export function ArchivePage() {
   const setSearchFilter = useTheaterStore((s) => s.setSearchFilter);
 
   const [monthlyYearScope, setMonthlyYearScope] = useState<string>('all');
+  const [showAllVenues, setShowAllVenues] = useState(false);
+  const [venueQuery, setVenueQuery] = useState('');
+  const [showAllEntities, setShowAllEntities] = useState(false);
+  const [entityQuery, setEntityQuery] = useState('');
+
+  const venuesSectionRef = useRef<HTMLElement | null>(null);
 
   const stats = useMemo(
     () =>
@@ -18,6 +52,16 @@ export function ArchivePage() {
       }),
     [reviews, monthlyYearScope],
   );
+
+  const visibleVenues = useMemo(() => {
+    if (!showAllVenues) return stats.allVenues.slice(0, INITIAL_VENUES_COUNT);
+    return filterCountItems(stats.allVenues, venueQuery);
+  }, [stats.allVenues, showAllVenues, venueQuery]);
+
+  const visibleEntities = useMemo(() => {
+    if (!showAllEntities) return stats.allPeopleAndTroupes.slice(0, INITIAL_ENTITIES_COUNT);
+    return filterCountItems(stats.allPeopleAndTroupes, entityQuery);
+  }, [stats.allPeopleAndTroupes, showAllEntities, entityQuery]);
 
   const drillToReviews = (patch: Partial<typeof DEFAULT_SEARCH_FILTER>) => {
     setSearchFilter({
@@ -29,7 +73,13 @@ export function ArchivePage() {
 
   const maxYearCount = Math.max(1, ...stats.yearlyCounts.map((y) => y.count));
   const maxMonthCount = Math.max(1, ...stats.monthlyCounts.map((m) => m.count));
-  const maxVenueCount = Math.max(1, ...stats.topVenues.map((v) => v.count));
+  const maxVenueCount = Math.max(1, ...stats.allVenues.map((v) => v.count));
+
+  const remainingVenuesCount = Math.max(0, stats.allVenues.length - INITIAL_VENUES_COUNT);
+  const remainingEntitiesCount = Math.max(
+    0,
+    stats.allPeopleAndTroupes.length - INITIAL_ENTITIES_COUNT,
+  );
 
   return (
     <div className="space-y-6">
@@ -92,7 +142,14 @@ export function ArchivePage() {
           <p className="mt-1 text-[11px] text-muted">2회 이상 관람 작품</p>
         </button>
 
-        <div className="rounded-2xl border border-subtle bg-surface p-4 shadow-card">
+        <button
+          type="button"
+          onClick={() => {
+            setShowAllVenues(true);
+            venuesSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }}
+          className="rounded-2xl border border-subtle bg-surface p-4 text-left shadow-card transition-colors hover:border-velvet/40"
+        >
           <div className="flex items-center justify-between text-xs font-semibold text-secondary">
             <span>방문 공연장</span>
             <Building2 className="h-4 w-4 text-velvet" />
@@ -101,8 +158,8 @@ export function ArchivePage() {
             {stats.uniqueVenues}
             <span className="ml-1 text-xs font-medium text-muted">곳</span>
           </div>
-          <p className="mt-1 text-[11px] text-muted">홀·관 단위 집계</p>
-        </div>
+          <p className="mt-1 text-[11px] text-muted">클릭해 전체 공연장 펼치기</p>
+        </button>
       </section>
 
       {/* 연도별 & 월별 추이 */}
@@ -191,18 +248,58 @@ export function ArchivePage() {
         </section>
       </div>
 
-      {/* 최다 방문 공연장 Top 10 & 최다 언급 극단/인물 */}
-      <div className="grid gap-4 lg:grid-cols-2">
-        <section className="rounded-2xl border border-subtle bg-surface p-5 shadow-card">
-          <div className="flex items-center gap-1.5 text-sm font-bold text-primary">
-            <Building2 className="h-4 w-4 text-velvet" />
-            최다 방문 공연장 Top 10
+      {/* 최다 방문 공연장 (Top 10 기본 + 1회 포함 전체 더보기) & 최다 언급 극단/인물 (상위 12 기본 + 전체 더보기) */}
+      <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
+        <section
+          ref={venuesSectionRef}
+          className="rounded-2xl border border-subtle bg-surface p-5 shadow-card"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-sm font-bold text-primary">
+              <Building2 className="h-4 w-4 text-velvet" />
+              <h2>{showAllVenues ? '방문 공연장 전체' : '최다 방문 공연장 Top 10'}</h2>
+            </div>
+            <span className="rounded-full bg-elevated px-2 py-0.5 text-[11px] font-bold tabular-nums text-secondary">
+              총 {stats.allVenues.length}곳
+            </span>
           </div>
-          {stats.topVenues.length === 0 ? (
+
+          {showAllVenues && stats.allVenues.length > INITIAL_VENUES_COUNT && (
+            <div className="relative mt-3 flex items-center rounded-xl border border-subtle bg-elevated/60 px-3 py-1.5 focus-within:border-velvet/60">
+              <Search className="mr-2 h-3.5 w-3.5 shrink-0 text-muted" />
+              <input
+                type="search"
+                value={venueQuery}
+                onChange={(e) => setVenueQuery(e.target.value)}
+                placeholder="공연장 이름·초성 빠른 필터..."
+                aria-label="공연장 목록 필터"
+                className="w-full bg-transparent text-xs text-primary placeholder:text-muted focus:outline-none"
+              />
+              {venueQuery && (
+                <button
+                  type="button"
+                  onClick={() => setVenueQuery('')}
+                  aria-label="공연장 필터 지우기"
+                  className="rounded-full p-0.5 text-muted hover:text-primary"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          )}
+
+          {stats.allVenues.length === 0 ? (
             <p className="py-8 text-center text-xs text-muted">공연장 기록이 없습니다.</p>
+          ) : visibleVenues.length === 0 ? (
+            <p className="py-8 text-center text-xs text-muted">일치하는 공연장이 없습니다.</p>
           ) : (
-            <div className="mt-4 space-y-2.5">
-              {stats.topVenues.map((venue, idx) => {
+            <div
+              className={`mt-4 space-y-2.5 ${
+                showAllVenues ? 'max-h-[420px] overflow-y-auto pr-1' : ''
+              }`}
+            >
+              {visibleVenues.map((venue) => {
+                const rankIdx = stats.allVenues.findIndex((v) => v.label === venue.label);
                 const widthPct = Math.max(8, Math.round((venue.count / maxVenueCount) * 100));
                 return (
                   <button
@@ -213,7 +310,7 @@ export function ArchivePage() {
                   >
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <span className="truncate font-semibold text-primary group-hover:text-velvet">
-                        <span className="mr-1.5 tabular-nums text-muted">{idx + 1}.</span>
+                        <span className="mr-1.5 tabular-nums text-muted">{rankIdx + 1}.</span>
                         {venue.label}
                       </span>
                       <span className="shrink-0 font-bold tabular-nums text-secondary">
@@ -231,18 +328,85 @@ export function ArchivePage() {
               })}
             </div>
           )}
+
+          {remainingVenuesCount > 0 && (
+            <div className="mt-4 border-t border-subtle/80 pt-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAllVenues((prev) => {
+                    if (prev) setVenueQuery('');
+                    return !prev;
+                  });
+                }}
+                className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-subtle bg-elevated/70 py-2 text-xs font-bold text-primary transition-colors hover:border-velvet/40 hover:bg-velvet/10 hover:text-velvet"
+              >
+                {showAllVenues ? (
+                  <>
+                    <ChevronUp className="h-3.5 w-3.5" />
+                    접기 (Top {INITIAL_VENUES_COUNT}만 보기)
+                  </>
+                ) : (
+                  <>
+                    <ChevronDown className="h-3.5 w-3.5" />
+                    더보기 (1회 방문 포함 나머지 {remainingVenuesCount}곳 보기)
+                  </>
+                )}
+              </button>
+            </div>
+          )}
         </section>
 
         <section className="rounded-2xl border border-subtle bg-surface p-5 shadow-card">
-          <div className="flex items-center gap-1.5 text-sm font-bold text-primary">
-            <Users className="h-4 w-4 text-velvet" />
-            최다 언급 극단 · 연출 · 배우
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-sm font-bold text-primary">
+              <Users className="h-4 w-4 text-velvet" />
+              <h2>
+                {showAllEntities
+                  ? '언급된 극단 · 연출 · 배우 전체'
+                  : '최다 언급 극단 · 연출 · 배우'}
+              </h2>
+            </div>
+            <span className="rounded-full bg-elevated px-2 py-0.5 text-[11px] font-bold tabular-nums text-secondary">
+              총 {stats.allPeopleAndTroupes.length}건
+            </span>
           </div>
-          {stats.topPeopleAndTroupes.length === 0 ? (
+
+          {showAllEntities && stats.allPeopleAndTroupes.length > INITIAL_ENTITIES_COUNT && (
+            <div className="relative mt-3 flex items-center rounded-xl border border-subtle bg-elevated/60 px-3 py-1.5 focus-within:border-velvet/60">
+              <Search className="mr-2 h-3.5 w-3.5 shrink-0 text-muted" />
+              <input
+                type="search"
+                value={entityQuery}
+                onChange={(e) => setEntityQuery(e.target.value)}
+                placeholder="극단·연출·배우 빠른 필터..."
+                aria-label="극단·연출·배우 목록 필터"
+                className="w-full bg-transparent text-xs text-primary placeholder:text-muted focus:outline-none"
+              />
+              {entityQuery && (
+                <button
+                  type="button"
+                  onClick={() => setEntityQuery('')}
+                  aria-label="극단·연출·배우 필터 지우기"
+                  className="rounded-full p-0.5 text-muted hover:text-primary"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          )}
+
+          {stats.allPeopleAndTroupes.length === 0 ? (
             <p className="py-8 text-center text-xs text-muted">선택 이유 기록이 없습니다.</p>
+          ) : visibleEntities.length === 0 ? (
+            <p className="py-8 text-center text-xs text-muted">일치하는 항목이 없습니다.</p>
           ) : (
-            <div className="mt-4 flex flex-wrap gap-2">
-              {stats.topPeopleAndTroupes.map((item) => (
+            <div
+              className={`mt-4 flex flex-wrap gap-2 ${
+                showAllEntities ? 'max-h-[420px] overflow-y-auto pr-1' : ''
+              }`}
+            >
+              {visibleEntities.map((item) => (
                 <button
                   key={item.label}
                   type="button"
@@ -255,6 +419,33 @@ export function ArchivePage() {
                   </span>
                 </button>
               ))}
+            </div>
+          )}
+
+          {remainingEntitiesCount > 0 && (
+            <div className="mt-4 border-t border-subtle/80 pt-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAllEntities((prev) => {
+                    if (prev) setEntityQuery('');
+                    return !prev;
+                  });
+                }}
+                className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-subtle bg-elevated/70 py-2 text-xs font-bold text-primary transition-colors hover:border-velvet/40 hover:bg-velvet/10 hover:text-velvet"
+              >
+                {showAllEntities ? (
+                  <>
+                    <ChevronUp className="h-3.5 w-3.5" />
+                    접기 (상위 {INITIAL_ENTITIES_COUNT}건만 보기)
+                  </>
+                ) : (
+                  <>
+                    <ChevronDown className="h-3.5 w-3.5" />
+                    더보기 (1회 언급 포함 나머지 {remainingEntitiesCount}건 보기)
+                  </>
+                )}
+              </button>
             </div>
           )}
         </section>

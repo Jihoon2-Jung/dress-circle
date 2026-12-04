@@ -21,10 +21,13 @@ export interface ArchiveStats {
   uniqueTitles: number;
   rewatchedTitleCount: number;
   uniqueVenues: number;
+  uniquePeopleAndTroupes: number;
   yearlyCounts: Array<{ year: string; count: number }>;
   monthlyCounts: Array<{ month: string; count: number }>;
   topVenues: CountItem[];
+  allVenues: CountItem[];
   topPeopleAndTroupes: CountItem[];
+  allPeopleAndTroupes: CountItem[];
   rewatchedPlays: RewatchedPlayGroup[];
 }
 
@@ -146,15 +149,17 @@ export function computeArchiveStats(
     }
   }
 
-  const topVenues: CountItem[] = Array.from(venueMap.entries())
+  const allVenues: CountItem[] = Array.from(venueMap.entries())
     .map(([label, count]) => ({ label, count }))
-    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'ko'))
-    .slice(0, 10);
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'ko'));
 
-  const topPeopleAndTroupes: CountItem[] = Array.from(entityMap.entries())
+  const topVenues: CountItem[] = allVenues.slice(0, 10);
+
+  const allPeopleAndTroupes: CountItem[] = Array.from(entityMap.entries())
     .map(([label, count]) => ({ label, count }))
-    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'ko'))
-    .slice(0, 12);
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'ko'));
+
+  const topPeopleAndTroupes: CountItem[] = allPeopleAndTroupes.slice(0, 12);
 
   const rewatchedPlays: RewatchedPlayGroup[] = [];
   for (const [compactTitle, list] of titleGroups.entries()) {
@@ -179,10 +184,13 @@ export function computeArchiveStats(
     uniqueTitles: titleGroups.size,
     rewatchedTitleCount: rewatchedPlays.length,
     uniqueVenues: venueMap.size,
+    uniquePeopleAndTroupes: entityMap.size,
     yearlyCounts,
     monthlyCounts: monthBuckets,
     topVenues,
+    allVenues,
     topPeopleAndTroupes,
+    allPeopleAndTroupes,
     rewatchedPlays,
   };
 }
