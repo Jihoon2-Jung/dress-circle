@@ -17,10 +17,11 @@ import {
 import { pickImageFilesFromBrowser } from '@/services/media/photoPicker';
 import {
   fetchEmbeddings,
-  getDefaultWorkerUrlFromEnv,
+  resolveEffectiveWorkerUrl,
 } from '@/services/search/embeddingClient';
 import {
   compactText,
+  isChoseongOnlyToken,
   runHybridSearch,
   type HybridSearchMatch,
 } from '@/services/search/hybridSearch';
@@ -30,6 +31,8 @@ import {
   type ReviewSortOrder,
 } from '@/store/useTheaterStore';
 import type { TheaterReview } from '@/types/schema';
+
+const REVIEW_PAGE_SIZE = 40;
 
 export function ReviewsPage() {
   const navigate = useNavigate();
@@ -45,8 +48,7 @@ export function ReviewsPage() {
   const showToast = useTheaterStore((s) => s.showToast);
 
   const reviews = db?.reviews ?? [];
-  const workerUrl =
-    db?.metadata.embeddingWorkerUrl?.trim() || getDefaultWorkerUrlFromEnv() || '';
+  const workerUrl = resolveEffectiveWorkerUrl(db?.metadata.embeddingWorkerUrl) ?? '';
   const hasEmbeddings = Object.keys(embeddingIndex.records).length > 0;
   const semanticConfigured = Boolean(workerUrl && hasEmbeddings);
 
@@ -58,6 +60,11 @@ export function ReviewsPage() {
   const [filtersExpanded, setFiltersExpanded] = useState(false);
   const [photoNoticeDismissed, setPhotoNoticeDismissed] = useState(false);
   const [uploadingPhotoReviewId, setUploadingPhotoReviewId] = useState<string | null>(null);
+  const [visibleCount, setVisibleCount] = useState(REVIEW_PAGE_SIZE);
+
+  useEffect(() => {
+    setVisibleCount(REVIEW_PAGE_SIZE);
+  }, [searchFilter]);
 
   const urlReviewParam = searchParams.get('review');
   useEffect(() => {
@@ -92,7 +99,8 @@ export function ReviewsPage() {
   const triggerSemanticFetch = useCallback(
     async (targetQuery: string) => {
       const trimmed = targetQuery.trim();
-      if (!semanticConfigured || trimmed.length < 2) {
+      const compact = compactText(trimmed);
+      if (!semanticConfigured || trimmed.length < 2 || isChoseongOnlyToken(compact)) {
         setSemanticState({ query: '', vector: null, loading: false, error: null });
         return;
       }
@@ -129,10 +137,11 @@ export function ReviewsPage() {
     [semanticConfigured, workerUrl],
   );
 
-  // 2글자 이상 입력 시 350ms 디바운스 자동 맥락 검색
+  // 2글자 이상 일반 단어/문장 입력 시 350ms 디바운스 자동 맥락 검색 (순수 초성은 로컬 0ms 처리)
   useEffect(() => {
     const trimmed = searchFilter.query.trim();
-    if (!semanticConfigured || trimmed.length < 2) {
+    const compact = compactText(trimmed);
+    if (!semanticConfigured || trimmed.length < 2 || isChoseongOnlyToken(compact)) {
       abortRef.current?.abort();
       setSemanticState({ query: '', vector: null, loading: false, error: null });
       return;
@@ -640,7 +649,7 @@ export function ReviewsPage() {
         </div>
       ) : (
         <div className="space-y-3">
-          {filteredMatches.map((match) => (
+          {filteredMatches.slice(0, visibleCount).map((match) => (
             <ReviewCard
               key={match.review.id}
               review={match.review}
@@ -656,6 +665,18 @@ export function ReviewsPage() {
               }
             />
           ))}
+
+          {filteredMatches.length > visibleCount && (
+            <div className="pt-2 text-center">
+              <button
+                type="button"
+                onClick={() => setVisibleCount((n) => n + REVIEW_PAGE_SIZE)}
+                className="inline-flex items-center justify-center rounded-2xl border border-subtle bg-surface px-5 py-2.5 text-xs font-bold tabular-nums text-primary shadow-card transition-colors hover:border-velvet/40 hover:text-velvet"
+              >
+                {`더 보기 (남은 ${filteredMatches.length - visibleCount}편)`}
+              </button>
+            </div>
+          )}
         </div>
       )}
 

@@ -1,6 +1,6 @@
-import { X, ZoomIn, ZoomOut, ImageOff } from 'lucide-react';
+import { X, ZoomIn, ZoomOut, ImageOff, KeyRound } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { usePhotoUrl } from '@/services/media/photoLoader';
+import { usePhotoState } from '@/services/media/photoLoader';
 import { registerModalLayer } from './BottomSheet';
 
 interface PhotoLightboxProps {
@@ -10,7 +10,7 @@ interface PhotoLightboxProps {
 }
 
 export function PhotoLightbox({ fileId, alt = '관극 사진', onClose }: PhotoLightboxProps) {
-  const url = usePhotoUrl(fileId);
+  const { url, status } = usePhotoState(fileId);
   const latestOnCloseRef = useRef(onClose);
   latestOnCloseRef.current = onClose;
   const [scale, setScale] = useState(1);
@@ -74,12 +74,20 @@ export function PhotoLightbox({ fileId, alt = '관극 사진', onClose }: PhotoL
             className="max-h-[84dvh] max-w-[90vw] rounded-2xl object-contain shadow-2xl transition-transform duration-200"
           />
         ) : (
-          <div className="flex flex-col items-center gap-2 rounded-2xl border border-subtle bg-surface px-6 py-5 text-xs text-secondary">
-            <ImageOff className="h-6 w-6 text-muted" />
+          <div className="flex max-w-xs flex-col items-center gap-2 rounded-2xl border border-subtle bg-surface px-6 py-5 text-center text-xs leading-relaxed text-secondary">
+            {status === 'auth_required' ? (
+              <KeyRound className="h-6 w-6 text-status-warn" />
+            ) : (
+              <ImageOff className="h-6 w-6 text-muted" />
+            )}
             <span>
-              {fileId.startsWith('bundle:')
+              {status === 'pending_bundle'
                 ? '사진 번들이 아직 업로드되지 않았습니다. 설정에서 photo_bundle 폴더를 업로드해 주세요.'
-                : '사진을 불러오는 중이거나 오프라인 상태입니다.'}
+                : status === 'auth_required'
+                  ? '구글 토큰이 만료되어 Drive 원본 사진을 불러올 수 없습니다. 상단의 ‘토큰 만료 · 재인증’ 버튼을 눌러 주세요.'
+                  : status === 'loading'
+                    ? '사진을 불러오는 중입니다...'
+                    : '사진을 불러올 수 없습니다. 네트워크 상태나 원본 파일을 확인해 주세요.'}
             </span>
           </div>
         )}
@@ -92,6 +100,7 @@ interface ReviewPhotoThumbProps {
   fileId: string;
   alt?: string;
   sizeClass?: string;
+  lazy?: boolean;
   onClick?: () => void;
   onRemove?: () => void;
 }
@@ -100,14 +109,37 @@ export function ReviewPhotoThumb({
   fileId,
   alt = '관극 사진',
   sizeClass = 'h-16 w-16',
+  lazy = true,
   onClick,
   onRemove,
 }: ReviewPhotoThumbProps) {
-  const url = usePhotoUrl(fileId);
-  const isPendingBundle = fileId.startsWith('bundle:');
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [inView, setInView] = useState(
+    () => !lazy || typeof IntersectionObserver === 'undefined',
+  );
+
+  useEffect(() => {
+    if (!lazy || inView || typeof IntersectionObserver === 'undefined') return;
+    const node = containerRef.current;
+    if (!node) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setInView(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '240px' },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [lazy, inView]);
+
+  const { url, status } = usePhotoState(fileId, { enabled: inView });
 
   return (
     <div
+      ref={containerRef}
       className={`relative shrink-0 overflow-hidden rounded-xl border border-subtle bg-elevated ${sizeClass}`}
     >
       {url ? (
@@ -124,8 +156,29 @@ export function ReviewPhotoThumb({
           <img src={url} alt={alt} className="h-full w-full object-cover" loading="lazy" />
         )
       ) : (
-        <div className="flex h-full w-full items-center justify-center px-1 text-center text-[10px] leading-tight text-secondary">
-          {isPendingBundle ? '번들 대기' : '로딩'}
+        <div
+          className={`flex h-full w-full flex-col items-center justify-center gap-0.5 px-1 text-center text-[10px] leading-tight ${
+            status === 'auth_required' ? 'font-semibold text-status-warn' : 'text-secondary'
+          }`}
+          title={
+            status === 'auth_required'
+              ? '구글 재인증 후 사진을 불러올 수 있습니다'
+              : status === 'unavailable'
+                ? '오프라인이거나 사진을 불러올 수 없습니다'
+                : undefined
+          }
+        >
+          {status === 'auth_required' && <KeyRound className="h-3.5 w-3.5" />}
+          {status === 'unavailable' && <ImageOff className="h-3.5 w-3.5 text-muted" />}
+          <span>
+            {status === 'pending_bundle'
+              ? '번들 대기'
+              : status === 'auth_required'
+                ? '재인증'
+                : status === 'unavailable'
+                  ? '미로드'
+                  : '로딩'}
+          </span>
         </div>
       )}
       {onRemove && (

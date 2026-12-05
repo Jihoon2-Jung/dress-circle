@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { isNativeAuth, isTokenValid } from '@/services/auth/googleAuth';
-import { GoogleDriveAdapter } from '@/services/storage/googleDriveAdapter';
+import { sharedGoogleDriveAdapter } from '@/services/storage/googleDriveAdapter';
 import {
   clearAllCachedPhotos,
   deleteCachedPhoto,
@@ -10,9 +10,21 @@ import {
 import { AuthRequiredError, type StorageMode } from '@/services/storage/types';
 import { useTheaterStore } from '@/store/useTheaterStore';
 
-const photoDriveClient = new GoogleDriveAdapter();
+export type PhotoLoadStatus =
+  | 'idle'
+  | 'loading'
+  | 'loaded'
+  | 'pending_bundle'
+  | 'auth_required'
+  | 'unavailable';
+
+export interface PhotoLoadState {
+  url: string | null;
+  status: PhotoLoadStatus;
+}
+
 const memoryObjectUrls = new Map<string, string>();
-const inFlightLoads = new Map<string, Promise<string | null>>();
+const inFlightLoads = new Map<string, Promise<PhotoLoadState>>();
 
 let cacheEpoch = 0;
 const fileVersions = new Map<string, number>();
@@ -93,17 +105,18 @@ export async function clearAllPhotoCaches(): Promise<void> {
   await clearAllCachedPhotos();
 }
 
-export async function resolvePhotoUrl(
+export async function resolvePhotoState(
   fileId: string | null | undefined,
   storageMode: StorageMode,
-): Promise<string | null> {
-  if (!fileId || fileId.startsWith('bundle:')) return null;
+): Promise<PhotoLoadState> {
+  if (!fileId) return { url: null, status: 'idle' };
+  if (fileId.startsWith('bundle:')) return { url: null, status: 'pending_bundle' };
   if (fileId.startsWith('http://') || fileId.startsWith('https://') || fileId.startsWith('data:')) {
-    return fileId;
+    return { url: fileId, status: 'loaded' };
   }
 
   const memUrl = memoryObjectUrls.get(fileId);
-  if (memUrl) return memUrl;
+  if (memUrl) return { url: memUrl, status: 'loaded' };
 
   const existingPromise = inFlightLoads.get(fileId);
   if (existingPromise) return existingPromise;
@@ -113,32 +126,43 @@ export async function resolvePhotoUrl(
   const isStale = () =>
     startEpoch !== cacheEpoch || (fileVersions.get(fileId) ?? 0) !== startVersion;
 
-  let task: Promise<string | null> | null = null;
-  task = (async (): Promise<string | null> => {
+  let task: Promise<PhotoLoadState> | null = null;
+  task = (async (): Promise<PhotoLoadState> => {
     try {
       const cachedBlob = await getCachedPhoto(fileId);
-      if (isStale()) return null;
+      if (isStale()) return { url: null, status: 'idle' };
       if (cachedBlob) {
-        return setMemoryObjectUrl(fileId, cachedBlob);
+        const cachedUrl = setMemoryObjectUrl(fileId, cachedBlob);
+        return cachedUrl
+          ? { url: cachedUrl, status: 'loaded' }
+          : { url: null, status: 'unavailable' };
       }
 
-      if (
-        storageMode === 'google_drive' &&
-        (isTokenValid() || (isNativeAuth() && useTheaterStore.getState().googleConnected))
-      ) {
-        const remoteBlob = await runWithDownloadSlot(() => photoDriveClient.downloadPhoto(fileId));
-        if (isStale()) return null;
+      if (storageMode === 'google_drive') {
+        const canFetchFromDrive =
+          isTokenValid() || (isNativeAuth() && useTheaterStore.getState().googleConnected);
+        if (!canFetchFromDrive) {
+          return { url: null, status: 'auth_required' };
+        }
+        const remoteBlob = await runWithDownloadSlot(() =>
+          sharedGoogleDriveAdapter.downloadPhoto(fileId),
+        );
+        if (isStale()) return { url: null, status: 'idle' };
         await putCachedPhoto(fileId, remoteBlob);
-        if (isStale()) return null;
-        return setMemoryObjectUrl(fileId, remoteBlob);
+        if (isStale()) return { url: null, status: 'idle' };
+        const remoteUrl = setMemoryObjectUrl(fileId, remoteBlob);
+        return remoteUrl
+          ? { url: remoteUrl, status: 'loaded' }
+          : { url: null, status: 'unavailable' };
       }
 
-      return null;
+      return { url: null, status: 'unavailable' };
     } catch (err) {
       if (err instanceof AuthRequiredError) {
         useTheaterStore.setState({ syncStatus: 'auth_required', syncError: err.message });
+        return { url: null, status: 'auth_required' };
       }
-      return null;
+      return { url: null, status: 'unavailable' };
     } finally {
       if (inFlightLoads.get(fileId) === task) {
         inFlightLoads.delete(fileId);
@@ -150,26 +174,50 @@ export async function resolvePhotoUrl(
   return task;
 }
 
-export function usePhotoUrl(fileId: string | null | undefined): string | null {
+export async function resolvePhotoUrl(
+  fileId: string | null | undefined,
+  storageMode: StorageMode,
+): Promise<string | null> {
+  const result = await resolvePhotoState(fileId, storageMode);
+  return result.url;
+}
+
+function getInitialPhotoState(fileId: string | null | undefined, enabled: boolean): PhotoLoadState {
+  if (!fileId) return { url: null, status: 'idle' };
+  if (fileId.startsWith('bundle:')) return { url: null, status: 'pending_bundle' };
+  const immediate = getImmediatePhotoUrl(fileId);
+  if (immediate) return { url: immediate, status: 'loaded' };
+  return { url: null, status: enabled ? 'loading' : 'idle' };
+}
+
+export function usePhotoState(
+  fileId: string | null | undefined,
+  options: { enabled?: boolean } = {},
+): PhotoLoadState {
+  const enabled = options.enabled ?? true;
   const storageMode = useTheaterStore((s) => s.storageMode);
   const googleConnected = useTheaterStore((s) => s.googleConnected);
   const authRevision = useTheaterStore((s) => s.authRevision);
-  const [url, setUrl] = useState<string | null>(() => getImmediatePhotoUrl(fileId));
+  const [state, setState] = useState<PhotoLoadState>(() => getInitialPhotoState(fileId, enabled));
 
   useEffect(() => {
     let active = true;
-    const immediate = getImmediatePhotoUrl(fileId);
-    setUrl(immediate);
-    if (!fileId || immediate) {
+    const initial = getInitialPhotoState(fileId, enabled);
+    setState(initial);
+    if (!enabled || !fileId || initial.status === 'loaded' || initial.status === 'pending_bundle') {
       return;
     }
-    void resolvePhotoUrl(fileId, storageMode).then((resolved) => {
-      if (active) setUrl(resolved);
+    void resolvePhotoState(fileId, storageMode).then((resolved) => {
+      if (active) setState(resolved);
     });
     return () => {
       active = false;
     };
-  }, [fileId, storageMode, googleConnected, authRevision]);
+  }, [fileId, enabled, storageMode, googleConnected, authRevision]);
 
-  return url;
+  return state;
+}
+
+export function usePhotoUrl(fileId: string | null | undefined): string | null {
+  return usePhotoState(fileId).url;
 }

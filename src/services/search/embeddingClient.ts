@@ -9,6 +9,7 @@ export const EMBEDDING_MODEL = '@cf/baai/bge-m3' as const;
 export const EMBEDDING_BATCH_SIZE = 20;
 
 const CLIENT_KEY_STORAGE_KEY = 'jh_dress_circle_worker_client_key';
+const WORKER_DISABLED_STORAGE_KEY = 'jh_dress_circle_worker_disabled';
 
 /**
  * 선택적 X-App-Client-Key는 theater_db.json(클라우드 백업)에 저장하지 않고
@@ -35,9 +36,40 @@ export function setStoredWorkerClientKey(key: string): void {
   }
 }
 
+export function isDefaultWorkerDisabled(): boolean {
+  try {
+    return localStorage.getItem(WORKER_DISABLED_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setDefaultWorkerDisabled(disabled: boolean): void {
+  try {
+    if (disabled) {
+      localStorage.setItem(WORKER_DISABLED_STORAGE_KEY, '1');
+    } else {
+      localStorage.removeItem(WORKER_DISABLED_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function getDefaultWorkerUrlFromEnv(): string | null {
   const raw = (import.meta.env.VITE_EMBEDDING_WORKER_URL as string | undefined)?.trim();
   return raw ? raw : null;
+}
+
+/**
+ * DB에 저장된 URL > 환경변수 기본 URL 순으로 유효한 프록시 URL을 계산한다.
+ * 사용자가 설정에서 URL을 비워 명시적으로 비활성화한 경우(opt-out) null을 반환한다.
+ */
+export function resolveEffectiveWorkerUrl(dbWorkerUrl?: string | null): string | null {
+  const fromDb = dbWorkerUrl?.trim();
+  if (fromDb) return fromDb;
+  if (isDefaultWorkerDisabled()) return null;
+  return getDefaultWorkerUrlFromEnv();
 }
 
 /**

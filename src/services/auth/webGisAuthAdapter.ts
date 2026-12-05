@@ -12,6 +12,25 @@ interface WebAuthSession {
   expiresAt: number;
 }
 
+interface PersistedWebAuthSession {
+  accessToken: string;
+  expiresAt: number;
+  clientId: string;
+}
+
+export const WEB_GIS_SESSION_STORAGE_KEY = 'jh_dress_circle_web_gis_session';
+
+function getDefaultWebStorage(): Storage | null {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      return window.localStorage;
+    }
+  } catch {
+    // ignore private browsing / restricted storage errors
+  }
+  return null;
+}
+
 export function getGoogleClientId(): string {
   return (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim() ?? '';
 }
@@ -39,16 +58,77 @@ export class WebGisAuthAdapter implements AuthAdapter {
   private signInSeq = 0;
   private activeSeq = 0;
 
-  constructor(private readonly nowFn: () => number = () => Date.now()) {}
+  constructor(
+    private readonly nowFn: () => number = () => Date.now(),
+    private readonly storageProvider: () => Storage | null = getDefaultWebStorage,
+  ) {}
+
+  private persistSession(): void {
+    if (!this.session.accessToken || this.session.expiresAt <= 0) return;
+    const storage = this.storageProvider();
+    if (!storage) return;
+    try {
+      const payload: PersistedWebAuthSession = {
+        accessToken: this.session.accessToken,
+        expiresAt: this.session.expiresAt,
+        clientId: getGoogleClientId(),
+      };
+      storage.setItem(WEB_GIS_SESSION_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // ignore storage quota / private mode errors
+    }
+  }
+
+  private readPersistedSession(): PersistedWebAuthSession | null {
+    const storage = this.storageProvider();
+    if (!storage) return null;
+    try {
+      const raw = storage.getItem(WEB_GIS_SESSION_STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as Partial<PersistedWebAuthSession> | null;
+      if (
+        !parsed ||
+        typeof parsed.accessToken !== 'string' ||
+        parsed.accessToken.length === 0 ||
+        typeof parsed.expiresAt !== 'number' ||
+        !Number.isFinite(parsed.expiresAt) ||
+        typeof parsed.clientId !== 'string'
+      ) {
+        this.clearPersistedSession();
+        return null;
+      }
+      return {
+        accessToken: parsed.accessToken,
+        expiresAt: parsed.expiresAt,
+        clientId: parsed.clientId,
+      };
+    } catch {
+      this.clearPersistedSession();
+      return null;
+    }
+  }
+
+  private clearPersistedSession(): void {
+    const storage = this.storageProvider();
+    if (!storage) return;
+    try {
+      storage.removeItem(WEB_GIS_SESSION_STORAGE_KEY);
+    } catch {
+      // ignore storage errors
+    }
+  }
 
   isConfigured(): boolean {
     return hasGoogleClientId();
   }
 
   hasValidToken(): boolean {
-    return Boolean(
-      this.session.accessToken && this.nowFn() < this.session.expiresAt - TOKEN_SAFETY_BUFFER_MS,
-    );
+    if (!this.session.accessToken) return false;
+    if (this.nowFn() < this.session.expiresAt - TOKEN_SAFETY_BUFFER_MS) {
+      return true;
+    }
+    this.invalidateToken();
+    return false;
   }
 
   getAccessToken(): string | null {
@@ -74,10 +154,31 @@ export class WebGisAuthAdapter implements AuthAdapter {
   invalidateToken(): void {
     this.session.accessToken = null;
     this.session.expiresAt = 0;
+    this.clearPersistedSession();
   }
 
   async restoreSession(): Promise<AuthTokenResult | null> {
-    return null;
+    if (this.hasValidToken() && this.session.accessToken) {
+      return {
+        accessToken: this.session.accessToken,
+        expiresAt: this.session.expiresAt,
+      };
+    }
+    const persisted = this.readPersistedSession();
+    if (!persisted) return null;
+    if (
+      persisted.clientId !== getGoogleClientId() ||
+      this.nowFn() >= persisted.expiresAt - TOKEN_SAFETY_BUFFER_MS
+    ) {
+      this.clearPersistedSession();
+      return null;
+    }
+    this.session.accessToken = persisted.accessToken;
+    this.session.expiresAt = persisted.expiresAt;
+    return {
+      accessToken: persisted.accessToken,
+      expiresAt: persisted.expiresAt,
+    };
   }
 
   private ensureTokenClient(): GoogleTokenClient {
@@ -126,6 +227,7 @@ export class WebGisAuthAdapter implements AuthAdapter {
           const expiresAt = this.nowFn() + (response.expires_in || 3600) * 1000;
           this.session.accessToken = response.access_token;
           this.session.expiresAt = expiresAt;
+          this.persistSession();
           resolve?.({
             accessToken: response.access_token,
             expiresAt,

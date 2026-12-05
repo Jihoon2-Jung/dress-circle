@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { compactText, extractInitialConsonants } from '@/services/search/hybridSearch';
 
 interface AutoCompleteInputProps {
@@ -24,7 +24,21 @@ export function AutoCompleteInput({
 }: AutoCompleteInputProps) {
   const autoId = useId();
   const inputId = id ?? autoId;
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) return;
+    const handleOutsidePointerDown = (event: PointerEvent) => {
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+        setFocused(false);
+      }
+    };
+    document.addEventListener('pointerdown', handleOutsidePointerDown);
+    return () => {
+      document.removeEventListener('pointerdown', handleOutsidePointerDown);
+    };
+  }, [focused]);
 
   const filtered = useMemo(() => {
     const q = compactText(value);
@@ -40,7 +54,7 @@ export function AutoCompleteInput({
   }, [suggestions, value]);
 
   return (
-    <div className="relative space-y-1.5">
+    <div ref={containerRef} className="relative space-y-1.5">
       <label htmlFor={inputId} className="block text-xs font-bold text-primary">
         {label}
         {required && <span className="ml-0.5 text-velvet">*</span>}
@@ -52,10 +66,14 @@ export function AutoCompleteInput({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onFocus={() => setFocused(true)}
-        onBlur={() => window.setTimeout(() => setFocused(false), 150)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            setFocused(false);
+          }
+        }}
         placeholder={placeholder}
         autoComplete="off"
-        className="w-full rounded-xl border border-subtle bg-elevated/60 px-3.5 py-2.5 text-sm text-primary placeholder:text-muted transition-colors focus:border-velvet focus:bg-surface focus:outline-none"
+        className="w-full rounded-xl border border-subtle bg-elevated/60 px-3.5 py-2.5 text-base text-primary placeholder:text-muted transition-colors focus:border-velvet focus:bg-surface focus:outline-none sm:text-sm"
       />
 
       {helperText && <p className="text-[11px] text-muted">{helperText}</p>}
@@ -69,8 +87,8 @@ export function AutoCompleteInput({
             <li key={item}>
               <button
                 type="button"
-                onMouseDown={(e) => {
-                  e.preventDefault();
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
                   onChange(item);
                   setFocused(false);
                 }}

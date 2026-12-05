@@ -25,6 +25,7 @@ interface ReviewEditorProps {
   previousReviews: TheaterReview[];
   onUploadPhoto: (file: File) => Promise<string>;
   onDeletePhoto: (fileId: string) => Promise<void>;
+  onPhotoError?: (message: string) => void;
 }
 
 const RECOMMENDATION_OPTIONS: Array<{ value: RecommendationStatus; label: string }> = [
@@ -41,6 +42,7 @@ export function ReviewEditor({
   previousReviews,
   onUploadPhoto,
   onDeletePhoto,
+  onPhotoError,
 }: ReviewEditorProps) {
   const [hashtagInput, setHashtagInput] = useState('');
   const [themeInput, setThemeInput] = useState('');
@@ -135,14 +137,37 @@ export function ReviewEditor({
     setUploadingPhoto(true);
     try {
       const uploadedIds: string[] = [];
+      let failedCount = 0;
+      let lastErrorMessage = '';
+
       for (const file of files) {
-        const fid = await onUploadPhoto(file);
-        uploadedIds.push(fid);
+        try {
+          const fid = await onUploadPhoto(file);
+          uploadedIds.push(fid);
+        } catch (err) {
+          failedCount += 1;
+          lastErrorMessage =
+            err instanceof Error ? err.message : '사진 압축 또는 업로드에 실패했습니다.';
+        }
       }
-      onChange((prev) => ({
-        ...prev,
-        photoFileIds: [...prev.photoFileIds, ...uploadedIds],
-      }));
+
+      if (uploadedIds.length > 0) {
+        onChange((prev) => ({
+          ...prev,
+          photoFileIds: [...prev.photoFileIds, ...uploadedIds],
+        }));
+      }
+      if (failedCount > 0) {
+        const message =
+          uploadedIds.length > 0
+            ? `사진 ${uploadedIds.length}장은 추가되었으나 ${failedCount}장 업로드에 실패했습니다. (${lastErrorMessage})`
+            : lastErrorMessage || '사진 업로드 중 오류가 발생했습니다.';
+        onPhotoError?.(message);
+      }
+    } catch (err) {
+      onPhotoError?.(
+        err instanceof Error ? err.message : '사진을 불러오는 중 오류가 발생했습니다.',
+      );
     } finally {
       setUploadingPhoto(false);
     }
@@ -191,7 +216,7 @@ export function ReviewEditor({
               type="date"
               value={draft.watchedDate}
               onChange={(e) => setField('watchedDate', e.target.value)}
-              className="w-full rounded-xl border border-subtle bg-elevated/60 px-3 py-2.5 text-sm tabular-nums text-primary focus:border-velvet focus:bg-surface focus:outline-none"
+              className="w-full rounded-xl border border-subtle bg-elevated/60 px-3 py-2.5 text-base tabular-nums text-primary focus:border-velvet focus:bg-surface focus:outline-none sm:text-sm"
             />
           </div>
 
@@ -205,7 +230,7 @@ export function ReviewEditor({
               value={draft.personalCode}
               onChange={(e) => setField('personalCode', e.target.value)}
               placeholder="예: 12, 2.9, 2-1"
-              className="w-full rounded-xl border border-subtle bg-elevated/60 px-3 py-2.5 text-sm tabular-nums text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none"
+              className="w-full rounded-xl border border-subtle bg-elevated/60 px-3 py-2.5 text-base tabular-nums text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none sm:text-sm"
             />
           </div>
 
@@ -219,7 +244,7 @@ export function ReviewEditor({
               value={draft.showTime}
               onChange={(e) => setField('showTime', e.target.value)}
               placeholder="예: 19:30"
-              className="w-full rounded-xl border border-subtle bg-elevated/60 px-3 py-2.5 text-sm tabular-nums text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none"
+              className="w-full rounded-xl border border-subtle bg-elevated/60 px-3 py-2.5 text-base tabular-nums text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none sm:text-sm"
             />
           </div>
 
@@ -236,7 +261,7 @@ export function ReviewEditor({
               value={draft.runtimeMin}
               onChange={(e) => setField('runtimeMin', e.target.value)}
               placeholder="예: 110"
-              className="w-full rounded-xl border border-subtle bg-elevated/60 px-3 py-2.5 text-sm tabular-nums text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none"
+              className="w-full rounded-xl border border-subtle bg-elevated/60 px-3 py-2.5 text-base tabular-nums text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none sm:text-sm"
             />
           </div>
         </div>
@@ -263,7 +288,7 @@ export function ReviewEditor({
             value={draft.selectionReason}
             onChange={(e) => setField('selectionReason', e.target.value)}
             placeholder="예: 극단 예시, 홍길동 연출, 김배우 출연"
-            className="w-full rounded-xl border border-subtle bg-elevated/60 px-3.5 py-2.5 text-sm text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none"
+            className="w-full rounded-xl border border-subtle bg-elevated/60 px-3.5 py-2.5 text-base text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none sm:text-sm"
           />
           {catalog.selectionReasons.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
@@ -298,7 +323,7 @@ export function ReviewEditor({
             value={draft.oneLiner}
             onChange={(e) => setField('oneLiner', e.target.value)}
             placeholder="본문 최상단 도입부에 놓일 한 문장"
-            className="w-full rounded-xl border border-subtle bg-elevated/60 px-3.5 py-2.5 text-sm text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none"
+            className="w-full rounded-xl border border-subtle bg-elevated/60 px-3.5 py-2.5 text-base text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none sm:text-sm"
           />
         </div>
 
@@ -312,7 +337,7 @@ export function ReviewEditor({
             value={draft.directionAndScript}
             onChange={(e) => setField('directionAndScript', e.target.value)}
             placeholder="서사, 대본, 메시지, 장면 전환, 템포, 연출 의도 등 (내부 문단 줄바꿈 자유)"
-            className="w-full rounded-xl border border-subtle bg-elevated/60 px-3.5 py-2.5 text-sm leading-relaxed text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none"
+            className="w-full rounded-xl border border-subtle bg-elevated/60 px-3.5 py-2.5 text-base leading-relaxed text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none sm:text-sm"
           />
         </div>
 
@@ -326,7 +351,7 @@ export function ReviewEditor({
             value={draft.acting}
             onChange={(e) => setField('acting', e.target.value)}
             placeholder="배우별 발성, 톤, 표정, 앙상블 디테일 등"
-            className="w-full rounded-xl border border-subtle bg-elevated/60 px-3.5 py-2.5 text-sm leading-relaxed text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none"
+            className="w-full rounded-xl border border-subtle bg-elevated/60 px-3.5 py-2.5 text-base leading-relaxed text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none sm:text-sm"
           />
         </div>
 
@@ -340,7 +365,7 @@ export function ReviewEditor({
             value={draft.stagecraft}
             onChange={(e) => setField('stagecraft', e.target.value)}
             placeholder="무대 배치, 조명 디자인, 의상/분장, 음향 및 소품 활용 등"
-            className="w-full rounded-xl border border-subtle bg-elevated/60 px-3.5 py-2.5 text-sm leading-relaxed text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none"
+            className="w-full rounded-xl border border-subtle bg-elevated/60 px-3.5 py-2.5 text-base leading-relaxed text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none sm:text-sm"
           />
         </div>
       </section>
@@ -381,7 +406,7 @@ export function ReviewEditor({
             value={draft.recommendation}
             onChange={(e) => setField('recommendation', e.target.value)}
             placeholder="추천 여부와 어떤 관객에게 맞을지 자유롭게 서술 (비우면 생략)"
-            className="w-full rounded-xl border border-subtle bg-elevated/60 px-3.5 py-2.5 text-sm leading-relaxed text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none"
+            className="w-full rounded-xl border border-subtle bg-elevated/60 px-3.5 py-2.5 text-base leading-relaxed text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none sm:text-sm"
           />
         </div>
 
@@ -415,7 +440,7 @@ export function ReviewEditor({
                     aria-label={`부록 ${idx + 1}`}
                     onChange={(e) => handlePostscriptChange(idx, e.target.value)}
                     placeholder="선두 '+' 없이 입력하면 복사 시 '+ '가 자동 부착됩니다"
-                    className="flex-1 rounded-xl border border-subtle bg-elevated/60 px-3 py-2 text-sm text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none"
+                    className="flex-1 rounded-xl border border-subtle bg-elevated/60 px-3 py-2 text-base text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none sm:text-sm"
                   />
                   <div className="flex shrink-0 items-center gap-0.5 pt-1">
                     <button
@@ -504,7 +529,7 @@ export function ReviewEditor({
                 }
               }}
               placeholder="태그 입력 후 Enter (공백/쉼표 구분, # 생략 가능)"
-              className="flex-1 rounded-xl border border-subtle bg-elevated/60 px-3 py-2 text-sm text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none"
+              className="flex-1 rounded-xl border border-subtle bg-elevated/60 px-3 py-2 text-base text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none sm:text-sm"
             />
             <button
               type="button"
@@ -563,7 +588,7 @@ export function ReviewEditor({
                   }
                 }}
                 placeholder="예: 비극, 2막전환, 조명연출, 메타연극"
-                className="flex-1 rounded-xl border border-subtle bg-elevated/60 px-3 py-2 text-sm text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none"
+                className="flex-1 rounded-xl border border-subtle bg-elevated/60 px-3 py-2 text-base text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none sm:text-sm"
               />
               <button
                 type="button"

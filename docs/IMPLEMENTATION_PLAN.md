@@ -3,7 +3,7 @@
 > **연관 작업지시서:**
 > - **1부 (아키텍처 & UI/UX):** [SPEC_1_UI_ARCH.md](./SPEC_1_UI_ARCH.md)
 > - **2부 (데이터·포맷터·검색·Workers AI·이관·마일스톤):** [SPEC_2_DATA_EXEC.md](./SPEC_2_DATA_EXEC.md)
-> - **현재 상태:** **M1~M4 앱 전체 · M5 이관 완료 · M6 GitHub Pages 배포 완료 + UX/통계 고도화 및 사진 미첨부 업로드 유도 반영** (`npm run typecheck` 0오류, Vitest 7스위트 48건 + Python unittest 6건 = 총 54건 통과, `npm run build` PWA 번들 검증 완료)
+> - **현재 상태:** **M1~M4 앱 전체 · M5 이관 완료 · M6 GitHub Pages 배포 완료 + UX/통계 고도화 · 사진 미첨부 업로드 유도 · 웹앱 전수 감사 안정화 패치 15건 및 웹 GIS 1시간 단기 토큰 캐시 반영** (`npm run typecheck` 0오류, Vitest 8스위트 59건 + Python unittest 6건 = 총 65건 통과, `npm run build` PWA 번들 검증 완료)
 
 ---
 
@@ -26,7 +26,7 @@
 | 적용 영역 | 구현 파일 (`JH_Dress_Circle/`) | 적용 사항 |
 | :--- | :--- | :--- |
 | **Google Drive API & 백업** | `src/services/storage/googleDriveAdapter.ts`, `syncEngine.ts`, `localCache.ts` | `JH_Dress_Circle/` 폴더, `theater_db.json` + `theater_embeddings.json` 분리 저장, Write Mutex, 주간 자동 백업, `pre_restore` / `conflict` 대피 백업, `composeDraft` 자동 임시저장 |
-| **인증 어댑터 추상화** | `src/services/auth/*` | Web GIS `drive.file` 스코프 및 세분화 동의 검증, 추후 Capacitor 네이티브 어댑터 교체 호환 |
+| **인증 어댑터 추상화** | `src/services/auth/*` | Web GIS `drive.file` 스코프 및 세분화 동의 검증, 1시간 유효기간 내 강제 리프레시·PWA 재실행 단기 토큰 복원(만료/401/로그아웃 즉시 파기), 추후 Capacitor 네이티브 어댑터 교체 호환 |
 | **이미지 리사이징 & 라이트박스** | `src/services/media/*`, `src/components/common/PhotoLightbox.tsx` | 1024px WebP 압축, 캐시 에폭 가드, 동시 5건 제한 큐, `bundle:<filename>` 사진 번들 일괄 업로드 |
 | **모달/확인창/토스트** | `BottomSheet.tsx`, `ConfirmDialog.tsx`, `ConflictModal.tsx`, `ToastBar.tsx` | `window.confirm`/`alert` 완전 배제, ESC 모달 스택 및 body 스크롤 잠금 |
 | **인스타 Export 파싱·AI 프롬프트** | `scripts/instagram_theater_importer.py` | Mojibake 복구·9단 파서·외부 AI 배치 프롬프트·1024px WebP `photo_bundle/` 생성·`127.0.0.1:8767` 검수 UI |
@@ -38,9 +38,9 @@
 - [x] **M1:** 프로젝트 스캐폴딩(`base: '/dress-circle/'`), 시어터 디자인 토큰, Zod 스키마, 9단 인스타 포맷터 + 단위 테스트 (`instagramFormatter.test.ts` 11건, `schemaValidation.test.ts` 9건)
 - [x] **M2:** Cloudflare Workers AI (`@cf/baai/bge-m3`) 무상태 프록시(`workers/embedding-proxy/`) + 하이브리드(어휘+코사인) 검색 엔진 + 단위 테스트 (`hybridSearch.test.ts` 9건)
 - [x] **M3:** Google Drive (`JH_Dress_Circle/`) 어댑터, Write Mutex, IndexedDB 캐시, `useTheaterStore` + 단위 테스트 (`syncConflict.test.ts` 4건, `theaterStore.test.ts` 2건)
-- [x] **M4:** `OnboardingView`, `AppShell`, `ReviewsPage` (전용 `titleGroupKey` 필터·`?review=` 직통 열람·사진 미첨부 상단 알림 배너/필터·카드/상세 1클릭 사진 바로 올리기 유도), `ComposePage` (9단 실시간 미리보기·`AI 다듬기용 프롬프트 복사`·`SmartPasteModal` JSON/인스타글 자동 채움·N차 비교), `ArchivePage` (복합 공연장 트리 + 3탭 인사이트 + N차 부제/띄어쓰기 통합 및 날짜 칩 바로 열람), `SettingsPage` (Drive·백업·JSON·사진번들·공연장 일괄 병합·사진 미첨부 점검·Workers AI 관리) + 단위/UI 테스트 (`venueAndParser.test.ts` 6건, `uiComponents.test.tsx` 7건)
+- [x] **M4:** `OnboardingView`, `AppShell`, `ReviewsPage` (전용 `titleGroupKey` 필터·`?review=` 직통 열람·사진 미첨부 상단 알림 배너/필터·카드/상세 1클릭 사진 바로 올리기 유도·순수 초성 AI 호출 제외·40편 점진 렌더링), `ComposePage` (9단 실시간 미리보기·`AI 다듬기용 프롬프트 복사`·`SmartPasteModal` JSON/인스타글 자동 채움·N차 비교·사진 지연 삭제·만료 드래프트 방어), `ArchivePage` (복합 공연장 트리 + 3탭 인사이트 + N차 부제/띄어쓰기 통합 및 날짜 칩 바로 열람), `SettingsPage` (Drive·백업·JSON·사진번들 부분 실패 복구·공연장 일괄 병합·사진 미첨부 점검·Workers AI 관리 및 비활성화) + 단위/UI/감사 테스트 (`venueAndParser.test.ts` 6건, `uiComponents.test.tsx` 7건, `auditFixes.test.tsx` 11건)
 - [x] **M5:** `scripts/instagram_theater_importer.py` 및 `tests/test_instagram_theater_importer.py` (6건) 검증 + 기존 151건·357장 WebP 번들 이관 완료
-- [x] **M6:** `.github/workflows/deploy.yml` 및 GitHub Pages(`/dress-circle/`) 배포·Google Drive 연동 완료
+- [x] **M6:** `.github/workflows/deploy.yml` (Node 24 대응 공식 액션 `v5`~`v7` 업그레이드) 및 GitHub Pages(`/dress-circle/`) 배포·Google Drive 연동 완료
 
 ---
 

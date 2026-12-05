@@ -27,6 +27,7 @@ import {
 import {
   getDefaultWorkerUrlFromEnv,
   getStoredWorkerClientKey,
+  resolveEffectiveWorkerUrl,
   setStoredWorkerClientKey,
   testEmbeddingWorker,
   type WorkerConnectionTestResult,
@@ -67,8 +68,9 @@ export function SettingsPage() {
   const reviews = db?.reviews ?? [];
 
   // Worker 설정 상태
+  const envDefaultWorkerUrl = getDefaultWorkerUrlFromEnv();
   const [workerUrlInput, setWorkerUrlInput] = useState(
-    () => db?.metadata.embeddingWorkerUrl ?? getDefaultWorkerUrlFromEnv() ?? '',
+    () => resolveEffectiveWorkerUrl(db?.metadata.embeddingWorkerUrl) ?? '',
   );
   const [clientKeyInput, setClientKeyInput] = useState(() => getStoredWorkerClientKey());
   const [testingWorker, setTestingWorker] = useState(false);
@@ -94,8 +96,10 @@ export function SettingsPage() {
   } | null>(null);
   const [importing, setImporting] = useState(false);
 
-  // 초기화 다이얼로그
+  // 초기화 & Drive 전환 다이얼로그
   const [signOutDialogOpen, setSignOutDialogOpen] = useState(false);
+  const [driveSwitchDialogOpen, setDriveSwitchDialogOpen] = useState(false);
+  const [switchingDrive, setSwitchingDrive] = useState(false);
 
   // 공연장 일괄 정리 상태 (1-A)
   const venueCandidates = useMemo(() => detectVenueMergeCandidates(reviews), [reviews]);
@@ -156,7 +160,7 @@ export function SettingsPage() {
   const bundleInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    setWorkerUrlInput(db?.metadata.embeddingWorkerUrl ?? getDefaultWorkerUrlFromEnv() ?? '');
+    setWorkerUrlInput(resolveEffectiveWorkerUrl(db?.metadata.embeddingWorkerUrl) ?? '');
   }, [db?.metadata.embeddingWorkerUrl]);
 
   useEffect(() => {
@@ -249,6 +253,56 @@ export function SettingsPage() {
     }
   };
 
+  const handleManualPull = async () => {
+    const changed = await pullFromRemote();
+    if (!changed) {
+      const { syncStatus: nextStatus, syncError } = useTheaterStore.getState();
+      if (nextStatus === 'auth_required' || nextStatus === 'error') {
+        showToast(syncError || '구글 재인증 또는 네트워크 연결을 확인해 주세요.', 'warn');
+      } else if (nextStatus === 'offline_dirty') {
+        showToast('미동기화 로컬 변경이 있어 원격 덮어쓰기를 건너뛰었습니다. 먼저 저장해 주세요.', 'warn');
+      } else if (nextStatus === 'synced') {
+        showToast('이미 최신 관극 데이터와 동기화되어 있습니다.', 'info');
+      }
+    }
+  };
+
+  const handleManualFlush = async () => {
+    const ok = await flushPendingChanges();
+    if (ok) {
+      showToast('Google Drive에 최신 데이터를 저장했습니다.', 'ok');
+    } else {
+      const { syncStatus: nextStatus, syncError } = useTheaterStore.getState();
+      if (nextStatus !== 'conflict') {
+        showToast(
+          syncError || '클라우드 저장을 완료하지 못했습니다. 인증 또는 네트워크 상태를 확인해 주세요.',
+          'warn',
+        );
+      }
+    }
+  };
+
+  const handleCreateManualBackup = async () => {
+    try {
+      await createManualBackup();
+      await handleLoadBackups();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '수동 백업 생성에 실패했습니다.', 'danger');
+    }
+  };
+
+  const handleExecuteDriveSwitch = async () => {
+    setSwitchingDrive(true);
+    try {
+      await connectGoogleDrive();
+      setDriveSwitchDialogOpen(false);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Google 연결 실패', 'danger');
+    } finally {
+      setSwitchingDrive(false);
+    }
+  };
+
   const handleUploadPhotoBundleFiles = async (files: File[]) => {
     if (files.length === 0) return;
     try {
@@ -256,11 +310,13 @@ export function SettingsPage() {
       if (res.uploadedCount === 0) {
         showToast('선택한 파일 중 연결 대기 중인 사진 번들 항목이 없습니다.', 'warn');
       } else {
-        const missingNote =
-          res.missingFiles.length > 0 ? ` (미일치 ${res.missingFiles.length}건)` : '';
+        const notes: string[] = [];
+        if (res.missingFiles.length > 0) notes.push(`미일치 ${res.missingFiles.length}건`);
+        if (res.failedFiles.length > 0) notes.push(`실패 ${res.failedFiles.length}건`);
+        const suffix = notes.length > 0 ? ` (${notes.join(', ')})` : '';
         showToast(
-          `사진 ${res.uploadedCount}장 업로드 및 ${res.linkedReviewCount}편 후기 연결 완료${missingNote}`,
-          'ok',
+          `사진 ${res.uploadedCount}장 업로드 및 ${res.linkedReviewCount}편 후기 연결 완료${suffix}`,
+          res.failedFiles.length > 0 ? 'warn' : 'ok',
         );
       }
     } catch (err) {
@@ -374,7 +430,13 @@ export function SettingsPage() {
     setMergingVenues(true);
     try {
       const res = await renameVenuesBulk(pendingVenueMerge.mappings);
-      showToast(`공연장 표기 ${res.updatedCount}건을 일괄 정리했습니다.`, 'ok');
+      const hasEmbeddings = Object.keys(embeddingIndex.records).length > 0;
+      showToast(
+        hasEmbeddings && res.updatedCount > 0
+          ? `공연장 표기 ${res.updatedCount}건을 일괄 정리했습니다. 맥락 검색 반영을 위해 임베딩 일괄 갱신을 실행해 주세요.`
+          : `공연장 표기 ${res.updatedCount}건을 일괄 정리했습니다.`,
+        'ok',
+      );
       setPendingVenueMerge(null);
       setManualSourceVenue('');
       setManualTargetVenue('');
@@ -433,7 +495,7 @@ export function SettingsPage() {
                 )}
                 <button
                   type="button"
-                  onClick={() => void pullFromRemote()}
+                  onClick={() => void handleManualPull()}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-subtle bg-elevated px-3 py-1.5 text-xs font-bold text-primary hover:bg-canvas"
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
@@ -441,7 +503,7 @@ export function SettingsPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => void flushPendingChanges()}
+                  onClick={() => void handleManualFlush()}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-velvet px-3 py-1.5 text-xs font-bold text-white hover:bg-velvet-hover"
                 >
                   지금 저장
@@ -451,11 +513,13 @@ export function SettingsPage() {
               <button
                 type="button"
                 disabled={!hasGoogleClientId()}
-                onClick={() =>
-                  void connectGoogleDrive().catch((err) =>
-                    showToast(err instanceof Error ? err.message : 'Google 연결 실패', 'danger'),
-                  )
-                }
+                onClick={() => {
+                  if (reviews.length > 0) {
+                    setDriveSwitchDialogOpen(true);
+                  } else {
+                    void handleExecuteDriveSwitch();
+                  }
+                }}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-velvet px-3.5 py-1.5 text-xs font-bold text-white hover:bg-velvet-hover disabled:opacity-45"
               >
                 <Cloud className="h-3.5 w-3.5" />
@@ -475,7 +539,7 @@ export function SettingsPage() {
             <div className="flex gap-2">
               <button
                 type="button"
-                onClick={() => void createManualBackup().then(() => handleLoadBackups())}
+                onClick={() => void handleCreateManualBackup()}
                 className="rounded-xl border border-subtle bg-elevated px-3 py-1.5 text-xs font-bold text-primary hover:bg-canvas"
               >
                 수동 백업 생성
@@ -699,7 +763,7 @@ export function SettingsPage() {
               value={workerUrlInput}
               onChange={(e) => setWorkerUrlInput(e.target.value)}
               placeholder="https://jh-dress-circle-embed.your-sub.workers.dev"
-              className="w-full rounded-xl border border-subtle bg-elevated/60 px-3.5 py-2 text-xs text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none"
+              className="w-full rounded-xl border border-subtle bg-elevated/60 px-3.5 py-2 text-base text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none sm:text-xs"
             />
           </div>
 
@@ -713,7 +777,7 @@ export function SettingsPage() {
               value={clientKeyInput}
               onChange={(e) => setClientKeyInput(e.target.value)}
               placeholder="Worker에 APP_CLIENT_KEY Secret 설정 시 입력"
-              className="w-full rounded-xl border border-subtle bg-elevated/60 px-3.5 py-2 text-xs text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none"
+              className="w-full rounded-xl border border-subtle bg-elevated/60 px-3.5 py-2 text-base text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none sm:text-xs"
             />
           </div>
         </div>
@@ -726,6 +790,16 @@ export function SettingsPage() {
           >
             프록시 설정 저장
           </button>
+
+          {envDefaultWorkerUrl && !workerUrlInput.trim() && (
+            <button
+              type="button"
+              onClick={() => setWorkerUrlInput(envDefaultWorkerUrl)}
+              className="rounded-xl border border-subtle bg-surface px-3 py-2 text-xs font-semibold text-secondary hover:text-primary"
+            >
+              기본 URL 복원
+            </button>
+          )}
 
           <button
             type="button"
@@ -914,7 +988,7 @@ export function SettingsPage() {
                       onChange={(e) =>
                         setCandidateTargets((prev) => ({ ...prev, [cand.id]: e.target.value }))
                       }
-                      className="min-w-[200px] flex-1 rounded-xl border border-subtle bg-surface px-3 py-1.5 text-xs text-primary focus:border-velvet focus:outline-none"
+                      className="min-w-[200px] flex-1 rounded-xl border border-subtle bg-surface px-3 py-1.5 text-base text-primary focus:border-velvet focus:outline-none sm:text-xs"
                     />
                     <button
                       type="button"
@@ -938,7 +1012,7 @@ export function SettingsPage() {
               aria-label="변경할 기존 공연장 선택"
               value={manualSourceVenue}
               onChange={(e) => setManualSourceVenue(e.target.value)}
-              className="rounded-xl border border-subtle bg-surface px-3 py-2 text-xs text-primary sm:col-span-5 focus:border-velvet focus:outline-none"
+              className="rounded-xl border border-subtle bg-surface px-3 py-2 text-base text-primary sm:col-span-5 sm:text-xs focus:border-velvet focus:outline-none"
             >
               <option value="">기존 공연장 선택...</option>
               {rawVenueOptions.map((opt) => (
@@ -954,7 +1028,7 @@ export function SettingsPage() {
               onChange={(e) => setManualTargetVenue(e.target.value)}
               placeholder="새 대표 공연장명 입력 (예: LG아트센터 시그니처홀)"
               aria-label="새 대표 공연장명 입력"
-              className="rounded-xl border border-subtle bg-surface px-3 py-2 text-xs text-primary sm:col-span-5 focus:border-velvet focus:outline-none"
+              className="rounded-xl border border-subtle bg-surface px-3 py-2 text-base text-primary sm:col-span-5 sm:text-xs focus:border-velvet focus:outline-none"
             />
 
             <button
@@ -1114,6 +1188,18 @@ export function SettingsPage() {
         busy={mergingVenues}
         onConfirm={handleConfirmVenueMerge}
         onCancel={() => setPendingVenueMerge(null)}
+      />
+
+      {/* 로컬 테스트 모드 → Google Drive 연결 전환 확인 모달 */}
+      <ConfirmDialog
+        open={driveSwitchDialogOpen}
+        title="Google Drive로 연결 전환"
+        message={`현재 로컬 모드에 ${reviews.length}편의 관극 기록이 있습니다.\nGoogle Drive에 기존 theater_db.json이 이미 존재하면 원격 데이터로 전환되며, 로컬 기록은 브라우저 내부 백업에 안전 보관됩니다.\n(로컬 데이터를 유지하려면 먼저 JSON 다운로드를 권장합니다.)`}
+        confirmLabel="Google Drive 연결"
+        tone="primary"
+        busy={switchingDrive}
+        onConfirm={handleExecuteDriveSwitch}
+        onCancel={() => setDriveSwitchDialogOpen(false)}
       />
     </div>
   );

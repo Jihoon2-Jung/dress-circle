@@ -144,11 +144,17 @@ export function ComposePage() {
   // 백그라운드 Drive 동기화가 발생해도 현재 편집 중인 드래프트가 덮어씌워지지 않도록 useRef 가드 (SPEC_1 §5.3)
   const initializedKeyRef = useRef<string | null>(null);
   const draftDirtyRef = useRef(false);
+  // 기존 저장 후기의 사진 삭제는 최종 [저장] 시점까지 지연(취소/초기화 시 Drive 원본 유실 방지)
+  const pendingRemovedPhotoIdsRef = useRef<Set<string>>(new Set());
+  // 이번 편집 세션에서 새로 올린 사진 추적 (초기화 시 고아 파일 정리)
+  const sessionUploadedPhotoIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (initializedKeyRef.current === draftKey) return;
     initializedKeyRef.current = draftKey;
     draftDirtyRef.current = false;
+    pendingRemovedPhotoIdsRef.current = new Set();
+    sessionUploadedPhotoIdsRef.current = new Set();
 
     let cancelled = false;
     const baseDraft = editingTarget ? reviewToDraft(editingTarget) : createEmptyDraft();
@@ -156,9 +162,18 @@ export function ComposePage() {
 
     void loadComposeDraft(draftKey).then((saved) => {
       if (cancelled || draftDirtyRef.current) return;
-      if (saved?.payload) {
-        setDraft(saved.payload);
+      if (!saved?.payload) return;
+
+      // 수정 모드에서 저장된 리뷰가 드래프트보다 최신(예: 카드 사진 추가 / 원격 동기화)이면 오래된 드래프트 폐기
+      if (editingTarget) {
+        const draftMs = Date.parse(saved.updatedAt);
+        const targetMs = Date.parse(editingTarget.updatedAt);
+        if (!Number.isNaN(draftMs) && !Number.isNaN(targetMs) && draftMs < targetMs) {
+          void clearComposeDraft(draftKey);
+          return;
+        }
       }
+      setDraft(saved.payload);
     });
 
     return () => {
@@ -250,6 +265,19 @@ export function ComposePage() {
         ? await updateReview(editId, input)
         : await addReview(input);
 
+      // 저장 성공 후에만 지연 삭제 대기 중인 기존 사진들을 Drive에서 정리
+      const keptPhotoSet = new Set(saved.photoFileIds ?? []);
+      const toDeleteFromDrive = Array.from(pendingRemovedPhotoIdsRef.current).filter(
+        (fid) => !keptPhotoSet.has(fid),
+      );
+      pendingRemovedPhotoIdsRef.current.clear();
+      sessionUploadedPhotoIdsRef.current.clear();
+      if (toDeleteFromDrive.length > 0) {
+        void Promise.all(
+          toDeleteFromDrive.map((fid) => deleteReviewPhoto(fid).catch(() => undefined)),
+        );
+      }
+
       await clearComposeDraft(draftKey);
       draftDirtyRef.current = false;
 
@@ -270,11 +298,36 @@ export function ComposePage() {
   };
 
   const handleConfirmReset = async () => {
+    const abandonedUploads = Array.from(sessionUploadedPhotoIdsRef.current);
+    sessionUploadedPhotoIdsRef.current.clear();
+    pendingRemovedPhotoIdsRef.current.clear();
+    if (abandonedUploads.length > 0) {
+      void Promise.all(
+        abandonedUploads.map((fid) => deleteReviewPhoto(fid).catch(() => undefined)),
+      );
+    }
+
     await clearComposeDraft(draftKey);
     draftDirtyRef.current = false;
     setDraft(editingTarget ? reviewToDraft(editingTarget) : createEmptyDraft());
     setResetDialogOpen(false);
     showToast('작성 중인 내용을 초기화했습니다.', 'info');
+  };
+
+  const handleUploadDraftPhoto = async (file: File): Promise<string> => {
+    const fid = await uploadReviewPhoto(file, file.name);
+    sessionUploadedPhotoIdsRef.current.add(fid);
+    return fid;
+  };
+
+  const handleDeleteDraftPhoto = async (fileId: string): Promise<void> => {
+    if (sessionUploadedPhotoIdsRef.current.has(fileId)) {
+      sessionUploadedPhotoIdsRef.current.delete(fileId);
+      await deleteReviewPhoto(fileId).catch(() => undefined);
+      return;
+    }
+    // 기존 저장본에 연결된 사진은 실제 [저장] 완료 시까지 Drive 원본을 유지
+    pendingRemovedPhotoIdsRef.current.add(fileId);
   };
 
   const handleCopyAiPrompt = async () => {
@@ -362,6 +415,33 @@ export function ComposePage() {
         </div>
       </div>
 
+      {editId && !editingTarget && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-status-warn/40 bg-status-warn/10 px-4 py-3 text-xs text-status-warn"
+        >
+          <span className="font-semibold">
+            수정 대상 관극 후기를 찾을 수 없습니다. (삭제되었거나 동기화 전일 수 있습니다.)
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => navigate('/compose', { replace: true })}
+              className="rounded-lg border border-status-warn/40 bg-surface px-2.5 py-1 font-bold text-primary hover:bg-elevated"
+            >
+              새 후기로 작성
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/', { replace: true })}
+              className="rounded-lg bg-velvet px-2.5 py-1 font-bold text-white hover:bg-velvet-hover"
+            >
+              목록으로 이동
+            </button>
+          </div>
+        </div>
+      )}
+
       {validationError && (
         <div
           role="alert"
@@ -429,8 +509,9 @@ export function ComposePage() {
             onChange={handleDraftChange}
             catalog={catalog}
             previousReviews={previousReviews}
-            onUploadPhoto={(file) => uploadReviewPhoto(file, file.name)}
-            onDeletePhoto={(fid) => deleteReviewPhoto(fid)}
+            onUploadPhoto={handleUploadDraftPhoto}
+            onDeletePhoto={handleDeleteDraftPhoto}
+            onPhotoError={(msg) => showToast(msg, 'danger')}
           />
         </div>
 

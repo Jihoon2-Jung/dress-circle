@@ -1,4 +1,5 @@
 import { Loader2, Search, Sparkles, X } from 'lucide-react';
+import { compactText, isChoseongOnlyToken } from '@/services/search/hybridSearch';
 
 interface HybridSearchBarProps {
   query: string;
@@ -19,6 +20,9 @@ export function HybridSearchBar({
   semanticActive,
   semanticError,
 }: HybridSearchBarProps) {
+  const trimmed = query.trim();
+  const isPureChoseong = trimmed.length > 0 && isChoseongOnlyToken(compactText(trimmed));
+
   return (
     <div className="space-y-2">
       <div className="relative flex items-center gap-2 rounded-2xl border border-subtle bg-surface px-3.5 py-2 shadow-card transition-colors focus-within:border-velvet/60">
@@ -28,14 +32,14 @@ export function HybridSearchBar({
           value={query}
           onChange={(e) => onQueryChange(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && semanticConfigured && query.trim().length >= 2) {
+            if (e.key === 'Enter' && semanticConfigured && trimmed.length >= 2 && !isPureChoseong) {
               e.preventDefault();
               onTriggerSemantic();
             }
           }}
           placeholder="제목·초성(ㅈㅆㄱㅇ)·공연장·배우 또는 문장으로 맥락 검색..."
           aria-label="관극 후기 검색"
-          className="w-full bg-transparent text-sm text-primary placeholder:text-muted focus:outline-none"
+          className="w-full bg-transparent text-base text-primary placeholder:text-muted focus:outline-none sm:text-sm"
         />
 
         {query && (
@@ -52,14 +56,18 @@ export function HybridSearchBar({
         {semanticConfigured && (
           <button
             type="button"
-            disabled={semanticLoading || query.trim().length < 2}
+            disabled={semanticLoading || trimmed.length < 2 || isPureChoseong}
             onClick={onTriggerSemantic}
             className={`inline-flex shrink-0 items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-bold transition-colors disabled:opacity-45 ${
               semanticActive
                 ? 'bg-spotlight/20 text-spotlight'
                 : 'bg-elevated text-primary hover:bg-velvet hover:text-white'
             }`}
-            title="Cloudflare Workers AI(bge-m3)로 맥락 유사도 검색 실행"
+            title={
+              isPureChoseong
+                ? '초성 검색은 로컬 즉시 검색으로 처리됩니다'
+                : 'Cloudflare Workers AI(bge-m3)로 맥락 유사도 검색 실행'
+            }
           >
             {semanticLoading ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -88,6 +96,8 @@ export function HybridSearchBar({
             <span className="text-status-warn">
               맥락 검색 연결 지연 — 로컬 키워드 검색으로 표시 중 ({semanticError})
             </span>
+          ) : isPureChoseong ? (
+            <span>초성 검색은 로컬에서 0ms 즉시 매칭됩니다 (불필요한 AI 호출 생략)</span>
           ) : (
             <span>
               {semanticConfigured

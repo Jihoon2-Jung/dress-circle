@@ -15,8 +15,16 @@ export function ConflictModal() {
   const handleUseRemote = async () => {
     setBusy(true);
     try {
-      await pullFromRemote({ force: true });
-      showToast('Google Drive의 최신 관극 데이터로 동기화했습니다.', 'ok');
+      const ok = await pullFromRemote({ force: true });
+      if (ok) {
+        showToast('Google Drive의 최신 관극 데이터로 동기화했습니다.', 'ok');
+      } else {
+        const errMsg = useTheaterStore.getState().syncError;
+        showToast(
+          errMsg || '원격 최신본을 불러오지 못했습니다. 구글 인증 또는 네트워크 상태를 확인해 주세요.',
+          'danger',
+        );
+      }
     } finally {
       setBusy(false);
     }
@@ -25,8 +33,16 @@ export function ConflictModal() {
   const handleForceLocal = async () => {
     setBusy(true);
     try {
-      await flushPendingChanges({ forceOverwrite: true });
-      showToast('원격본을 충돌 백업에 대피한 뒤 로컬 변경사항을 반영했습니다.', 'warn');
+      const ok = await flushPendingChanges({ forceOverwrite: true });
+      if (ok) {
+        showToast('원격본을 충돌 백업에 대피한 뒤 로컬 변경사항을 반영했습니다.', 'warn');
+      } else {
+        const errMsg = useTheaterStore.getState().syncError;
+        showToast(
+          errMsg || '강제 덮어쓰기를 완료하지 못했습니다. 구글 인증 또는 네트워크 상태를 확인해 주세요.',
+          'danger',
+        );
+      }
     } finally {
       setBusy(false);
     }

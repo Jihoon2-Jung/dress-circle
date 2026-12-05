@@ -23,6 +23,9 @@ import {
 import {
   computeEmbeddingSyncStatus,
   getDefaultWorkerUrlFromEnv,
+  resolveEffectiveWorkerUrl,
+  setDefaultWorkerDisabled,
+  setStoredWorkerClientKey,
   syncReviewEmbeddings,
 } from '@/services/search/embeddingClient';
 import { compressReviewPhoto } from '@/services/media/imageProcessor';
@@ -31,7 +34,10 @@ import {
   evictPhotoFromCache,
   registerUploadedPhotoBlob,
 } from '@/services/media/photoLoader';
-import { GoogleDriveAdapter } from '@/services/storage/googleDriveAdapter';
+import {
+  GoogleDriveAdapter,
+  sharedGoogleDriveAdapter,
+} from '@/services/storage/googleDriveAdapter';
 import {
   clearAllComposeDrafts,
   clearAllLocalBackups,
@@ -41,6 +47,7 @@ import {
   loadCachedState,
   saveCachedEmbeddings,
   saveCachedState,
+  saveLocalBackup,
 } from '@/services/storage/localCache';
 import { LocalOnlyAdapter } from '@/services/storage/localOnlyAdapter';
 import { formatBackupDateTimeStamp, syncEngine } from '@/services/storage/syncEngine';
@@ -178,7 +185,18 @@ function applyThemeToDom(theme: ThemeMode): void {
   }
 }
 
-let driveAdapter: StorageAdapter = new GoogleDriveAdapter();
+function detectDeviceLabel(): string {
+  if (typeof navigator === 'undefined') return 'Web Browser';
+  const ua = navigator.userAgent || '';
+  if (/iPhone/i.test(ua)) return 'iPhone Safari';
+  if (/iPad/i.test(ua)) return 'iPad Safari';
+  if (/Android/i.test(ua)) return 'Android Chrome';
+  if (/Macintosh|Mac OS X/i.test(ua)) return 'Mac Web';
+  if (/Windows/i.test(ua)) return 'Windows Web';
+  return 'Web Browser';
+}
+
+let driveAdapter: StorageAdapter = sharedGoogleDriveAdapter;
 let localAdapter: StorageAdapter = new LocalOnlyAdapter();
 let mutationRevision = 0;
 let toastSeq = 0;
@@ -253,7 +271,12 @@ interface TheaterStoreState {
   deleteReviewPhoto: (fileId: string) => Promise<void>;
   uploadPhotoBundle: (
     files: File[],
-  ) => Promise<{ uploadedCount: number; linkedReviewCount: number; missingFiles: string[] }>;
+  ) => Promise<{
+    uploadedCount: number;
+    linkedReviewCount: number;
+    missingFiles: string[];
+    failedFiles: string[];
+  }>;
 
   setTheme: (theme: ThemeMode) => void;
   toggleTheme: () => void;
@@ -279,9 +302,7 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
   };
 
   const getEffectiveWorkerUrl = (): string | null => {
-    const fromDb = get().db?.metadata.embeddingWorkerUrl?.trim();
-    if (fromDb) return fromDb;
-    return getDefaultWorkerUrlFromEnv();
+    return resolveEffectiveWorkerUrl(get().db?.metadata.embeddingWorkerUrl);
   };
 
   const pushEmbeddingsIfPossible = async () => {
@@ -344,7 +365,14 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
   };
 
   const commitDbMutation = async (nextDb: TheaterDatabase): Promise<void> => {
-    const validated = parseTheaterDatabase(nextDb);
+    const stampedDb: TheaterDatabase = {
+      ...nextDb,
+      metadata: {
+        ...nextDb.metadata,
+        deviceLabel: detectDeviceLabel(),
+      },
+    };
+    const validated = parseTheaterDatabase(stampedDb);
     mutationRevision += 1;
 
     set({
@@ -443,6 +471,9 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
     },
 
     connectGoogleDrive: async () => {
+      const prevMode = get().storageMode;
+      const prevLocalDb = get().db;
+
       await requestGoogleSignIn('consent');
       set((s) => ({
         storageMode: 'google_drive',
@@ -456,6 +487,19 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
       try {
         const existing = await adapter.findDbFile();
         if (existing) {
+          // 로컬 테스트 모드에서 작성하던 기록이 있으면 원격 전환 직전 IndexedDB 백업으로 대피 보존
+          if (prevMode === 'local_test' && prevLocalDb && prevLocalDb.reviews.length > 0) {
+            const stamp = formatBackupDateTimeStamp(new Date());
+            const serialized = JSON.stringify(prevLocalDb);
+            await saveLocalBackup({
+              fileId: `local_before_drive_${Date.now()}`,
+              name: `theater_db_local_before_drive_${stamp}.json`,
+              createdTime: new Date().toISOString(),
+              sizeBytes: new Blob([serialized]).size,
+              data: prevLocalDb,
+            });
+          }
+
           const loaded = await adapter.loadDb(existing.fileId);
           let loadedIndex = createEmptyEmbeddingIndex();
           let embFileId: string | null = null;
@@ -562,7 +606,10 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
     signOutAndReset: async () => {
       await signOutGoogle();
       invalidateAuthToken();
-      if (driveAdapter instanceof GoogleDriveAdapter) {
+      setStoredWorkerClientKey('');
+      setDefaultWorkerDisabled(false);
+      sharedGoogleDriveAdapter.resetWorkspaceCache();
+      if (driveAdapter instanceof GoogleDriveAdapter && driveAdapter !== sharedGoogleDriveAdapter) {
         driveAdapter.resetWorkspaceCache();
       }
       if (localAdapter instanceof LocalOnlyAdapter) {
@@ -964,6 +1011,11 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
       const currentDb = get().db;
       if (!currentDb) return;
       const cleaned = url?.trim() ? url.trim() : null;
+      if (cleaned) {
+        setDefaultWorkerDisabled(false);
+      } else if (getDefaultWorkerUrlFromEnv()) {
+        setDefaultWorkerDisabled(true);
+      }
       const nextDb: TheaterDatabase = {
         ...currentDb,
         metadata: {
@@ -1199,6 +1251,8 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
       });
 
       const uploadedMap = new Map<string, string>();
+      const failedFiles: string[] = [];
+      let lastUploadError: unknown = null;
       const adapter = getAdapter(state.storageMode);
 
       try {
@@ -1209,19 +1263,28 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
           const chunk = toUpload.slice(i, i + CONCURRENCY);
           await Promise.all(
             chunk.map(async ({ markerName, file }) => {
-              const { fileId } = await adapter.uploadPhoto(file, markerName);
-              await registerUploadedPhotoBlob(fileId, file);
-              uploadedMap.set(markerName, fileId);
-              completed += 1;
-              set({
-                photoBundleProgress: { running: true, completed, total: toUpload.length },
-              });
+              try {
+                const { fileId } = await adapter.uploadPhoto(file, markerName);
+                await registerUploadedPhotoBlob(fileId, file);
+                uploadedMap.set(markerName, fileId);
+              } catch (err) {
+                failedFiles.push(markerName);
+                lastUploadError = err;
+              } finally {
+                completed += 1;
+                set({
+                  photoBundleProgress: { running: true, completed, total: toUpload.length },
+                });
+              }
             }),
           );
         }
 
         if (uploadedMap.size === 0) {
-          return { uploadedCount: 0, linkedReviewCount: 0, missingFiles };
+          if (failedFiles.length > 0 && lastUploadError) {
+            throw lastUploadError;
+          }
+          return { uploadedCount: 0, linkedReviewCount: 0, missingFiles, failedFiles };
         }
 
         let linkedReviewCount = 0;
@@ -1259,6 +1322,7 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
           uploadedCount: uploadedMap.size,
           linkedReviewCount,
           missingFiles,
+          failedFiles,
         };
       } finally {
         set({ photoBundleProgress: { running: false, completed: 0, total: 0 } });

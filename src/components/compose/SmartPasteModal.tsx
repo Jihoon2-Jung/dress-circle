@@ -1,5 +1,5 @@
 import { ClipboardPaste, Sparkles, AlertTriangle, CheckCircle2 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { BottomSheet } from '@/components/common/BottomSheet';
 import {
   parsePastedReviewText,
@@ -23,6 +23,12 @@ export function SmartPasteModal({ open, onClose, onApply }: SmartPasteModalProps
   const [rawText, setRawText] = useState('');
   const [applyMode, setApplyMode] = useState<'overwrite' | 'fill_empty'>('overwrite');
   const [clipboardError, setClipboardError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) {
+      setClipboardError(null);
+    }
+  }, [open]);
 
   const parsed = useMemo(() => {
     if (!rawText.trim()) return null;
@@ -140,7 +146,7 @@ export function SmartPasteModal({ open, onClose, onApply }: SmartPasteModalProps
           onChange={(e) => setRawText(e.target.value)}
           aria-label="붙여넣기 입력 영역"
           placeholder={`여기에 아래 중 하나를 붙여넣으세요:\n1) 'AI 다듬기용 프롬프트 복사'를 통해 AI가 생성한 JSON 응답\n2) 이미 완성된 인스타 관극 후기 텍스트`}
-          className="w-full rounded-2xl border border-subtle bg-elevated/60 p-3.5 font-mono text-xs leading-relaxed text-primary placeholder:font-sans placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none"
+          className="w-full rounded-2xl border border-subtle bg-elevated/60 p-3.5 font-mono text-base leading-relaxed text-primary placeholder:font-sans placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none sm:text-xs"
         />
 
         {parsed && (

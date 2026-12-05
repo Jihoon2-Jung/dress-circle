@@ -494,3 +494,5 @@ export class GoogleDriveAdapter implements StorageAdapter {
     );
   }
 }
+
+export const sharedGoogleDriveAdapter = new GoogleDriveAdapter();
