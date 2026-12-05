@@ -5,6 +5,9 @@ import {
   Cloud,
   Database,
   Download,
+  ExternalLink,
+  Eye,
+  EyeOff,
   FolderUp,
   HardDrive,
   History,
@@ -73,6 +76,7 @@ export function SettingsPage() {
     () => resolveEffectiveWorkerUrl(db?.metadata.embeddingWorkerUrl) ?? '',
   );
   const [clientKeyInput, setClientKeyInput] = useState(() => getStoredWorkerClientKey());
+  const [showClientKey, setShowClientKey] = useState(false);
   const [testingWorker, setTestingWorker] = useState(false);
   const [workerTestResult, setWorkerTestResult] = useState<WorkerConnectionTestResult | null>(null);
   const [embeddingStats, setEmbeddingStats] = useState<{
@@ -771,15 +775,64 @@ export function SettingsPage() {
             <label htmlFor="worker-client-key" className="block text-xs font-bold text-primary">
               X-App-Client-Key (선택 · 이 기기 로컬에만 보관)
             </label>
-            <input
-              id="worker-client-key"
-              type="password"
-              value={clientKeyInput}
-              onChange={(e) => setClientKeyInput(e.target.value)}
-              placeholder="Worker에 APP_CLIENT_KEY Secret 설정 시 입력"
-              className="w-full rounded-xl border border-subtle bg-elevated/60 px-3.5 py-2 text-base text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none sm:text-xs"
-            />
+            <div className="relative flex items-center">
+              <input
+                id="worker-client-key"
+                type={showClientKey ? 'text' : 'password'}
+                value={clientKeyInput}
+                onChange={(e) => setClientKeyInput(e.target.value)}
+                placeholder="Worker에 APP_CLIENT_KEY Secret 설정 시 입력"
+                className="w-full rounded-xl border border-subtle bg-elevated/60 py-2 pl-3.5 pr-10 text-base text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none sm:text-xs"
+              />
+              <button
+                type="button"
+                onClick={() => setShowClientKey((v) => !v)}
+                aria-label={showClientKey ? 'Client Key 숨기기' : 'Client Key 표시'}
+                title={showClientKey ? '숨기기' : '입력값 보기'}
+                className="absolute right-2 rounded-lg p-1 text-secondary transition-colors hover:bg-surface hover:text-primary"
+              >
+                {showClientKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
           </div>
+        </div>
+
+        {/* Client Key 확인 · 재설정 안내 및 Cloudflare 대시보드 바로가기 */}
+        <div className="space-y-1.5 rounded-xl border border-subtle bg-elevated/40 px-3.5 py-2.5 text-[11px] leading-relaxed text-secondary">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-bold text-primary">X-App-Client-Key 입력 · 재설정 안내</span>
+            <a
+              href="https://dash.cloudflare.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 rounded-lg border border-subtle bg-surface px-2.5 py-1 text-[11px] font-bold text-velvet transition-colors hover:border-velvet/40 hover:bg-velvet hover:text-white"
+            >
+              Cloudflare 대시보드 열기
+              <ExternalLink className="h-3 w-3" />
+            </a>
+          </div>
+          <p>
+            • Worker 배포 시 직접 지정한{' '}
+            <code className="rounded bg-surface px-1 py-0.5 font-mono text-[10px] text-primary">
+              APP_CLIENT_KEY
+            </code>{' '}
+            값을 입력한 뒤 <strong>[프록시 설정 저장] → [Test @cf/baai/bge-m3]</strong>로
+            연결을 확인하세요. (이 기기 브라우저에만 저장되며 Google Drive 백업에는 포함되지
+            않습니다.)
+          </p>
+          <p>
+            • 키가 기억나지 않으면{' '}
+            <strong>
+              Cloudflare 대시보드 → Workers &amp; Pages → 배포한 Worker → Settings → Variables and
+              Secrets
+            </strong>
+            에서{' '}
+            <code className="rounded bg-surface px-1 py-0.5 font-mono text-[10px] text-primary">
+              APP_CLIENT_KEY
+            </code>
+            를 새 값으로 변경(Edit)한 뒤 동일한 값을 입력해 주세요.{' '}
+            <span className="text-muted">(보안상 저장된 Secret 원문 재열람은 불가)</span>
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

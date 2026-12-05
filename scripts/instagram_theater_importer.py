@@ -1096,19 +1096,83 @@ def load_session(session_path: Path) -> Dict[str, Any]:
     return json.loads(session_path.read_text(encoding="utf-8"))
 
 
+def load_existing_db_fingerprints(
+    existing_db_path: Path,
+) -> Tuple[set[str], set[str], set[Tuple[str, str]]]:
+    """
+    기존 theater_db.json에서 기등록 후기 식별자(originalCaptionHash, postKey, (watchedDate, compactTitle))를 로드합니다.
+    """
+    raw = json.loads(existing_db_path.expanduser().resolve().read_text(encoding="utf-8"))
+    hashes: set[str] = set()
+    post_keys: set[str] = set()
+    date_titles: set[Tuple[str, str]] = set()
+
+    for rev in raw.get("reviews", []):
+        if not isinstance(rev, dict):
+            continue
+        sm = rev.get("sourceMeta")
+        if isinstance(sm, dict):
+            if isinstance(sm.get("originalCaptionHash"), str) and sm["originalCaptionHash"].strip():
+                hashes.add(sm["originalCaptionHash"].strip())
+            if isinstance(sm.get("postKey"), str) and sm["postKey"].strip():
+                post_keys.add(sm["postKey"].strip())
+        wdate = str(rev.get("watchedDate") or "").strip()
+        title_compact = re.sub(r"\s+", "", normalize_text(str(rev.get("title") or "")).lower())
+        if wdate and title_compact:
+            date_titles.add((wdate, title_compact))
+
+    return hashes, post_keys, date_titles
+
+
 def build_session_from_export(
     export_dir: Path,
     min_date: str = DEFAULT_MIN_DATE,
     exclude_keys: Optional[Sequence[str]] = None,
+    existing_db_path: Optional[Path] = None,
 ) -> Dict[str, Any]:
     posts = load_instagram_posts(export_dir)
     included: List[Dict[str, Any]] = []
     excluded: List[Dict[str, Any]] = []
 
+    existing_hashes: set[str] = set()
+    existing_post_keys: set[str] = set()
+    existing_date_titles: set[Tuple[str, str]] = set()
+    if existing_db_path is not None:
+        existing_hashes, existing_post_keys, existing_date_titles = load_existing_db_fingerprints(
+            existing_db_path
+        )
+
     for post in posts:
+        cap_hash = sha256_hex(post["caption"])
+        if cap_hash in existing_hashes or post["postKey"] in existing_post_keys:
+            excluded.append(
+                {
+                    "postKey": post["postKey"],
+                    "postedDate": post.get("postedDate"),
+                    "reason": "already_in_existing_db",
+                    "firstLine": post["caption"].split("\n", 1)[0][:60],
+                }
+            )
+            continue
+
         ok, reason, sched = classify_theater_post(post, min_date=min_date, exclude_keys=exclude_keys)
         if ok and sched:
-            included.append(parse_theater_caption(post, sched))
+            parsed = parse_theater_caption(post, sched)
+            dt_key = (
+                parsed["watchedDate"],
+                re.sub(r"\s+", "", normalize_text(parsed["title"]).lower()),
+            )
+            if dt_key in existing_date_titles:
+                excluded.append(
+                    {
+                        "postKey": post["postKey"],
+                        "postedDate": post.get("postedDate"),
+                        "reason": "already_in_existing_db",
+                        "firstLine": parsed["title"][:60],
+                    }
+                )
+                continue
+            included.append(parsed)
         else:
             excluded.append(
                 {
@@ -1493,6 +1557,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="세션·AI 프롬프트·사진 번들을 저장할 프로젝트 외부 작업 폴더",
     )
     parser.add_argument("--min-date", default=DEFAULT_MIN_DATE, help="추출 기준 시작일 (YYYY-MM-DD)")
+    parser.add_argument(
+        "--existing-db",
+        type=Path,
+        help="기존 theater_db.json 경로 (이미 등록된 후기를 자동 제외하고 신규 항목만 증분 추출)",
+    )
     parser.add_argument("--batch-size", type=int, default=30, help="외부 채팅 AI 배치 프롬프트 당 건수")
     parser.add_argument("--exclude-keys", nargs="*", default=[], help="수동 제외할 postKey 목록")
     parser.add_argument("--apply-ai-json", type=Path, help="외부 AI가 반환한 JSON 파일 또는 디렉터리 적용")
@@ -1516,6 +1585,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             args.export_dir,
             min_date=args.min_date,
             exclude_keys=args.exclude_keys,
+            existing_db_path=args.existing_db,
         )
         save_session(session_path, session)
         batches = build_ai_prompt_batches(session["items"], prompts_dir, batch_size=args.batch_size)

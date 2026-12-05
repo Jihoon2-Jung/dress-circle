@@ -176,8 +176,9 @@ export interface TheaterEmbeddingIndex {
 ### 5.1 필터링 및 추출 범위
 * **소스 폴더:** 사용자 로컬 Instagram Export 폴더 (예: `~/Documents/Wine_Tasting` 내 개인 계정 `posts_1.json` + `archived_posts.json`)
 * **Mojibake 한글 복구:** Meta Export Latin-1 깨짐 자동 복구.
-* **정확한 대상 선별:**
-  * `2021-11-26` 이후 정식 관극 포맷으로 작성된 후기를 대상으로 하되, **비관극·스태프 참여 회고 예외 2건**을 제외해 **정확히 151건**만 100% 추출한다.
+* **정확한 대상 선별 & 증분 이관 (`--existing-db`):**
+  * `2021-11-26` 이후 정식 관극 포맷으로 작성된 후기를 대상으로 하되, **비관극·스태프 참여 회고 예외 2건**을 제외해 **정확히 151건**을 추출했다.
+  * 추후 신규 인스타 Export에서 추가 후기만 선별할 때는 `--existing-db <기존 theater_db.json>` 옵션으로 이미 등록된 `originalCaptionHash`/`postKey`/`(watchedDate, title)` 일치 항목을 자동 제외하고 신규 항목만 추출·AI 프롬프트 생성·사진 번들링한다.
 
 ### 5.2 3단계 구조화 파이프라인
 1. **1단계 — Python 오프라인 결정적 파싱:**
@@ -281,7 +282,7 @@ JH_Dress_Circle/
 
 ## 8. 최종 완료 기준 (Definition of Done)
 
-- [x] `npm run typecheck`, `npm run test` (8 스위트 59건), `npm run build` (PWA `dist/sw.js` 포함), Python 단위 테스트 (6건) 100% 통과
+- [x] `npm run typecheck`, `npm run test` (8 스위트 59건), `npm run build` (PWA `dist/sw.js` 포함), Python 단위 테스트 (7건) 100% 통과
 - [x] **9단 작성기 → 인스타 복사** 시 별점 없이 `제목 / 날짜-개인코드 시각 (런타임분) / 극장 / 선택이유 / 한줄평 / 비평 3축 / 추천여부 / + 부록 / 해시태그(빈 줄 없이 다음 줄, 숨김 옵션 반영)` 순서로 정확히 출력
 - [x] 부정적 후기 `해시태그 생략` ON 시 DB 검색은 유지하면서 복사본에서만 `#태그` 완벽 제거
 - [x] 정확한 키워드뿐 아니라 문장형·맥락 질의 시 Cloudflare Workers AI(`bge-m3`) 하이브리드 검색이 관련 후기를 상단에 추천하고, 오프라인에서도 키워드 검색으로 정상 동작

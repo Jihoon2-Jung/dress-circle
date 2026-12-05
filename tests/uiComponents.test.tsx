@@ -247,8 +247,12 @@ describe('UI 컴포넌트 통합 테스트 (ComposePage & ReviewsPage)', () => {
       </MemoryRouter>,
     );
 
-    // 1. 복합 공연장 트리 확인 (LG아트센터 -> U+스테이지 / 시그니처홀) & 세부 홀별 전환
+    // 1. 복합 공연장 트리 확인 (기본은 세부 홀 접힘 -> 펼치기 클릭 시 U+스테이지 / 시그니처홀 노출)
     expect(screen.getByText('LG아트센터')).toBeInTheDocument();
+    expect(screen.queryByText(/↳ U\+스테이지/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/↳ 시그니처홀/)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'LG아트센터 세부 홀 펼치기' }));
     expect(screen.getByText(/↳ U\+스테이지/)).toBeInTheDocument();
     expect(screen.getByText(/↳ 시그니처홀/)).toBeInTheDocument();
 

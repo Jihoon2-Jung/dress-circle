@@ -54,11 +54,11 @@ export function ArchivePage() {
 
   const [monthlyYearScope, setMonthlyYearScope] = useState<string>('all');
 
-  // 1. 공연장 카드 상태 (1-B 트리 vs 세부 홀 + 더보기)
+  // 1. 공연장 카드 상태 (1-B 트리 vs 세부 홀 + 더보기, 복합 공연장 세부 홀은 기본 접힘)
   const [venueViewMode, setVenueViewMode] = useState<VenueViewMode>('tree');
   const [showAllVenues, setShowAllVenues] = useState(false);
   const [venueQuery, setVenueQuery] = useState('');
-  const [collapsedComplexKeys, setCollapsedComplexKeys] = useState<Set<string>>(() => new Set());
+  const [expandedComplexKeys, setExpandedComplexKeys] = useState<Set<string>>(() => new Set());
   const venuesSectionRef = useRef<HTMLElement | null>(null);
 
   // 3. 우측 3-D 인사이트 카드 상태
@@ -119,7 +119,7 @@ export function ArchivePage() {
   };
 
   const toggleComplexExpanded = (complexKey: string) => {
-    setCollapsedComplexKeys((prev) => {
+    setExpandedComplexKeys((prev) => {
       const next = new Set(prev);
       if (next.has(complexKey)) {
         next.delete(complexKey);
@@ -369,7 +369,7 @@ export function ArchivePage() {
                 onChange={(e) => setVenueQuery(e.target.value)}
                 placeholder="공연장·홀 이름 또는 초성 필터..."
                 aria-label="공연장 목록 필터"
-                className="w-full bg-transparent text-xs text-primary placeholder:text-muted focus:outline-none"
+                className="w-full bg-transparent text-base text-primary placeholder:text-muted focus:outline-none sm:text-xs"
               />
               {venueQuery && (
                 <button
@@ -402,7 +402,7 @@ export function ArchivePage() {
                   const hasChildren = group.halls.length >= 2;
                   const isExpanded =
                     hasChildren &&
-                    (Boolean(venueQuery.trim()) || !collapsedComplexKeys.has(group.complexKey));
+                    (Boolean(venueQuery.trim()) || expandedComplexKeys.has(group.complexKey));
                   const widthPct = Math.max(
                     8,
                     Math.round((group.totalCount / maxTreeCount) * 100),

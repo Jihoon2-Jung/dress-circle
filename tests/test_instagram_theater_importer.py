@@ -342,6 +342,74 @@ class TestInstagramTheaterImporter(unittest.TestCase):
             for forbidden in importer.FORBIDDEN_RATING_KEYS:
                 self.assertNotIn(forbidden, rev)
 
+    def test_incremental_existing_db_filters_already_migrated_posts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            acct = root / "new_export_folder"
+            posts_dir = acct / "your_instagram_activity" / "media"
+            posts_dir.mkdir(parents=True)
+
+            old_caption = "이미 등록된 연극\n20260405-7 19:00\n테스트 홀\n극단 가상\n\n기존 후기."
+            new_caption = "새로 추가할 연극\n20261128-9 19:30\n신규 소극장\n극단 신규\n\n신규 후기."
+            posts_json = [
+                {
+                    "media": [
+                        {
+                            "uri": "media/posts/202604/old.jpg",
+                            "creation_timestamp": 1775383200,
+                            "title": _encode_meta_mojibake(old_caption),
+                        }
+                    ]
+                },
+                {
+                    "media": [
+                        {
+                            "uri": "media/posts/202611/new.jpg",
+                            "creation_timestamp": 1795850000,
+                            "title": _encode_meta_mojibake(new_caption),
+                        }
+                    ]
+                },
+            ]
+            (posts_dir / "posts_1.json").write_text(
+                json.dumps(posts_json, ensure_ascii=False), encoding="utf-8"
+            )
+
+            existing_db_path = root / "existing_theater_db.json"
+            existing_db_path.write_text(
+                json.dumps(
+                    {
+                        "metadata": {
+                            "schemaVersion": 1,
+                            "appName": "JH Dress Circle",
+                            "lastModifiedAt": "2026-11-20T00:00:00Z",
+                            "lastBackupAt": None,
+                        },
+                        "reviews": [
+                            {
+                                "id": "existing-1",
+                                "title": "이미 등록된 연극",
+                                "watchedDate": "2026-04-05",
+                                "sourceMeta": {
+                                    "importedFrom": "instagram",
+                                    "postKey": "different-folder-postkey",
+                                    "originalCaptionHash": importer.sha256_hex(old_caption),
+                                },
+                            }
+                        ],
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+
+            session = importer.build_session_from_export(acct, existing_db_path=existing_db_path)
+            self.assertEqual(len(session["items"]), 1)
+            self.assertEqual(session["items"][0]["title"], "새로 추가할 연극")
+            self.assertTrue(
+                any(ex["reason"] == "already_in_existing_db" for ex in session["excluded"])
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
