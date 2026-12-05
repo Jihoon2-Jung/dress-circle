@@ -1,10 +1,11 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ArchivePage } from '@/pages/ArchivePage';
 import { ComposePage } from '@/pages/ComposePage';
 import { ReviewsPage } from '@/pages/ReviewsPage';
+import { SettingsPage } from '@/pages/SettingsPage';
 import { LocalOnlyAdapter } from '@/services/storage/localOnlyAdapter';
 import { setStorageAdaptersForTest, useTheaterStore } from '@/store/useTheaterStore';
 import { createEmptyTheaterDatabase, parseTheaterReview } from '@/types/validation';
@@ -152,10 +153,9 @@ describe('UI 컴포넌트 통합 테스트 (ComposePage & ReviewsPage)', () => {
     });
   });
 
-  it('ArchivePage에서 기본 상위 목록 외 1회 방문 공연장 및 1회 언급 극단·인물을 더보기와 필터로 탐색·드릴다운할 수 있다', async () => {
+  it('ArchivePage에서 복합 공연장 트리, 3탭 인사이트, N차 제목 정밀 필터 및 날짜 칩 바로 열람이 동작한다', async () => {
     const db = createEmptyTheaterDatabase();
-    // 14개의 서로 다른 공연장/선택이유 생성 (상위 10/12 이후 1회 항목 검증)
-    db.reviews = Array.from({ length: 14 }, (_, idx) => {
+    const baseReviews = Array.from({ length: 12 }, (_, idx) => {
       const num = String(idx + 1).padStart(2, '0');
       return parseTheaterReview({
         id: `arc-rev-${num}`,
@@ -163,17 +163,74 @@ describe('UI 컴포넌트 통합 테스트 (ComposePage & ReviewsPage)', () => {
         watchedDate: `2026-01-${num}`,
         personalCode: String(idx + 1),
         showTime: '19:30',
-        venue: `공연장 ${num}관`,
-        selectionReason: `극단_${num}`,
+        venue: `독립극장_${num}`,
+        selectionReason: '극단 시범',
         critique: { directionAndScript: '메모', acting: '', stagecraft: '' },
+        recommendationStatus: 'recommended',
         postscripts: [],
         hashtags: [],
         hideHashtagsOnCopy: false,
-        internalThemes: [],
+        internalThemes: ['조명연출'],
         createdAt: `2026-01-${num}T10:00:00.000Z`,
         updatedAt: `2026-01-${num}T10:00:00.000Z`,
       });
     });
+
+    // 복합 공연장 트리 (LG아트센터 U+스테이지 / 시그니처홀) + N차 부제 변형('태양' vs 전혀 다른 '한밤의 태양빛')
+    db.reviews = [
+      ...baseReviews,
+      parseTheaterReview({
+        id: 'rev-sun-1',
+        title: '태양',
+        watchedDate: '2026-02-01',
+        personalCode: '13',
+        showTime: '15:00',
+        venue: 'LG아트센터 U+스테이지',
+        selectionReason: '극단 시범',
+        critique: { directionAndScript: '1회차 관람', acting: '', stagecraft: '' },
+        recommendationStatus: 'mixed',
+        postscripts: [],
+        hashtags: [],
+        hideHashtagsOnCopy: false,
+        internalThemes: ['비극'],
+        createdAt: '2026-02-01T10:00:00.000Z',
+        updatedAt: '2026-02-01T10:00:00.000Z',
+      }),
+      parseTheaterReview({
+        id: 'rev-sun-2',
+        title: '태양 - 고양',
+        watchedDate: '2026-03-01',
+        personalCode: '14',
+        showTime: '19:30',
+        venue: 'LG아트센터 시그니처홀',
+        selectionReason: '극단 여행자',
+        critique: { directionAndScript: '2회차 관람', acting: '', stagecraft: '' },
+        recommendationStatus: 'recommended',
+        postscripts: [],
+        hashtags: [],
+        hideHashtagsOnCopy: false,
+        internalThemes: ['비극'],
+        createdAt: '2026-03-01T10:00:00.000Z',
+        updatedAt: '2026-03-01T10:00:00.000Z',
+      }),
+      parseTheaterReview({
+        id: 'rev-other-sun',
+        title: '다른 연극',
+        watchedDate: '2026-03-10',
+        personalCode: '15',
+        showTime: '19:30',
+        venue: '대학로극장 쿼드',
+        selectionReason: '극단 다른곳',
+        critique: { directionAndScript: '본문에 태양이라는 단어가 들어가지만 다른 작품이다.', acting: '', stagecraft: '' },
+        recommendationStatus: 'recommended',
+        postscripts: [],
+        hashtags: [],
+        hideHashtagsOnCopy: false,
+        internalThemes: ['코미디'],
+        createdAt: '2026-03-10T10:00:00.000Z',
+        updatedAt: '2026-03-10T10:00:00.000Z',
+      }),
+    ];
 
     await useTheaterStore.getState().startLocalTestMode(db);
     const user = userEvent.setup();
@@ -184,23 +241,217 @@ describe('UI 컴포넌트 통합 테스트 (ComposePage & ReviewsPage)', () => {
       </MemoryRouter>,
     );
 
-    // 기본 상태에서는 Top 10 공연장 / 상위 12건 극단만 노출
-    expect(screen.getByText('공연장 01관')).toBeInTheDocument();
-    expect(screen.queryByText('공연장 14관')).not.toBeInTheDocument();
-    expect(screen.queryByText('극단_14')).not.toBeInTheDocument();
+    // 1. 복합 공연장 트리 확인 (LG아트센터 -> U+스테이지 / 시그니처홀) & 세부 홀별 전환
+    expect(screen.getByText('LG아트센터')).toBeInTheDocument();
+    expect(screen.getByText(/↳ U\+스테이지/)).toBeInTheDocument();
+    expect(screen.getByText(/↳ 시그니처홀/)).toBeInTheDocument();
 
-    // 공연장 더보기 클릭 → 1회 방문 공연장 14관 표시 + 빠른 필터
-    await user.click(screen.getByRole('button', { name: /더보기 \(1회 방문 포함 나머지 4곳 보기\)/ }));
-    expect(screen.getByText('공연장 14관')).toBeInTheDocument();
-    await user.type(screen.getByLabelText('공연장 목록 필터'), '14관');
-    expect(screen.getByText('공연장 14관')).toBeInTheDocument();
-    expect(screen.queryByText('공연장 01관')).not.toBeInTheDocument();
+    // 더보기로 1회 방문 공연장까지 펼치기
+    await user.click(screen.getByRole('button', { name: /더보기 \(1회 방문 포함 나머지/ }));
+    expect(screen.getByText('대학로극장 쿼드')).toBeInTheDocument();
 
-    // 극단·연출·배우 더보기 클릭 → 1회 언급 항목 표시 및 드릴다운
-    await user.click(screen.getByRole('button', { name: /더보기 \(1회 언급 포함 나머지 2건 보기\)/ }));
-    const rareEntityBtn = screen.getByRole('button', { name: /극단_14/ });
-    expect(rareEntityBtn).toBeInTheDocument();
-    await user.click(rareEntityBtn);
-    expect(useTheaterStore.getState().searchFilter.entity).toBe('극단_14');
+    // 2. 3-D 관극 인사이트 3탭 전환 (추천·테마 -> 단골 극단·창작진 -> 요일·시간)
+    await user.click(screen.getByRole('button', { name: '단골 극단·창작진' }));
+    expect(screen.getByText('극단 시범')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '요일·시간' }));
+    expect(screen.getByText('요일별 관극 분포')).toBeInTheDocument();
+
+    // 3. 'N차 재관람 작품'(연대기 문구 없음) 확인 & 클릭 시 titleGroupKey 정밀 필터 검증
+    expect(screen.getByRole('heading', { name: 'N차 재관람 작품' })).toBeInTheDocument();
+    expect(screen.queryByText(/연대기/)).not.toBeInTheDocument();
+
+    await user.click(screen.getByText('태양'));
+    expect(useTheaterStore.getState().searchFilter.titleGroupKey).toBe('태양');
+    expect(useTheaterStore.getState().searchFilter.query).toBe('');
+  });
+
+  it('ReviewsPage에서 titleGroupKey 필터가 다른 연극을 제외하고, ?review= 파라미터로 상세 시트를 바로 연다', async () => {
+    const db = createEmptyTheaterDatabase();
+    db.reviews = [
+      parseTheaterReview({
+        id: 'sun-1',
+        title: '태양',
+        watchedDate: '2026-02-01',
+        personalCode: '1',
+        showTime: '15:00',
+        venue: 'LG아트센터 U+스테이지',
+        selectionReason: '극단 시범',
+        critique: { directionAndScript: '태양 1회차', acting: '', stagecraft: '' },
+        postscripts: [],
+        hashtags: [],
+        hideHashtagsOnCopy: false,
+        internalThemes: [],
+        createdAt: '2026-02-01T10:00:00.000Z',
+        updatedAt: '2026-02-01T10:00:00.000Z',
+      }),
+      parseTheaterReview({
+        id: 'sun-2',
+        title: '태양 - 수원',
+        watchedDate: '2026-03-01',
+        personalCode: '2',
+        showTime: '19:30',
+        venue: '경기아트센터 소극장',
+        selectionReason: '극단 시범',
+        critique: { directionAndScript: '태양 2회차', acting: '', stagecraft: '' },
+        postscripts: [],
+        hashtags: [],
+        hideHashtagsOnCopy: false,
+        internalThemes: [],
+        createdAt: '2026-03-01T10:00:00.000Z',
+        updatedAt: '2026-03-01T10:00:00.000Z',
+      }),
+      parseTheaterReview({
+        id: 'unrelated',
+        title: '완전 다른 작품',
+        watchedDate: '2026-03-10',
+        personalCode: '3',
+        showTime: '19:30',
+        venue: '대학로극장 쿼드',
+        selectionReason: '극단 다른곳',
+        critique: { directionAndScript: '본문에 태양이라는 단어가 들어가지만 다른 연극이다.', acting: '', stagecraft: '' },
+        postscripts: [],
+        hashtags: [],
+        hideHashtagsOnCopy: false,
+        internalThemes: [],
+        createdAt: '2026-03-10T10:00:00.000Z',
+        updatedAt: '2026-03-10T10:00:00.000Z',
+      }),
+    ];
+
+    await useTheaterStore.getState().startLocalTestMode(db);
+    useTheaterStore.getState().setSearchFilter({
+      titleGroupKey: '태양',
+      titleGroupLabel: '태양',
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/?review=sun-2']}>
+        <ReviewsPage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getAllByText('태양').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('태양 - 수원').length).toBeGreaterThan(0);
+    expect(screen.queryByText('완전 다른 작품')).not.toBeInTheDocument();
+    // ?review=sun-2 로 상세 시트 자동 오픈
+    const detailDialog = screen.getByRole('dialog');
+    expect(detailDialog).toBeInTheDocument();
+    expect(within(detailDialog).getByText('태양 2회차')).toBeInTheDocument();
+  });
+
+  it('ComposePage에서 AI 글 붙여넣기 자동 채움 모달이 JSON을 읽어 9단 폼과 미리보기를 채운다', async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={['/compose']}>
+        <ComposePage />
+      </MemoryRouter>,
+    );
+
+    await user.click(screen.getByRole('button', { name: /AI 글 붙여넣기 자동 채움/ }));
+    const pasteArea = screen.getByLabelText('붙여넣기 입력 영역');
+    await user.click(pasteArea);
+    await user.paste(
+      JSON.stringify({
+        title: 'AI 정제 연극',
+        watchedDate: '2026-06-15',
+        personalCode: '7.2',
+        showTime: '19:30',
+        runtimeMin: 95,
+        venue: '대학로극장 쿼드',
+        selectionReason: '극단 시범',
+        oneLiner: '간결하고 날카로운 무대',
+        critique: {
+          directionAndScript: '구성이 치밀했다.',
+          acting: '배우 발성이 또렷했다.',
+          stagecraft: '조명 전환이 돋보였다.',
+        },
+        recommendation: '소극장 밀도극 팬에게 추천.',
+        recommendationStatus: 'recommended',
+        postscripts: ['프로그램북 구매 가능'],
+        hashtags: ['AI정제연극', '대학로극장쿼드'],
+        hideHashtagsOnCopy: false,
+        internalThemes: ['조명연출'],
+      }),
+    );
+
+    await user.click(screen.getByRole('button', { name: /폼에 자동 채우기/ }));
+
+    const preview = screen.getByTestId('instagram-preview-text');
+    expect(preview.textContent).toContain('AI 정제 연극');
+    expect(preview.textContent).toContain('20260615-7.2 19:30 (95분)');
+    expect(preview.textContent).toContain('+ 프로그램북 구매 가능\n#AI정제연극 #대학로극장쿼드');
+  });
+
+  it('SettingsPage에서 공연장 띄어쓰기 중복을 1클릭으로 일괄 병합한다', async () => {
+    const db = createEmptyTheaterDatabase();
+    db.reviews = [
+      parseTheaterReview({
+        id: 'v1',
+        title: '작품 1',
+        watchedDate: '2026-01-01',
+        personalCode: '1',
+        showTime: '19:30',
+        venue: '경기아트센터 소극장',
+        selectionReason: '',
+        critique: { directionAndScript: '메모', acting: '', stagecraft: '' },
+        postscripts: [],
+        hashtags: [],
+        hideHashtagsOnCopy: false,
+        internalThemes: [],
+        createdAt: '2026-01-01T10:00:00.000Z',
+        updatedAt: '2026-01-01T10:00:00.000Z',
+      }),
+      parseTheaterReview({
+        id: 'v2',
+        title: '작품 2',
+        watchedDate: '2026-01-02',
+        personalCode: '2',
+        showTime: '19:30',
+        venue: '경기아트센터 소극장',
+        selectionReason: '',
+        critique: { directionAndScript: '메모', acting: '', stagecraft: '' },
+        postscripts: [],
+        hashtags: [],
+        hideHashtagsOnCopy: false,
+        internalThemes: [],
+        createdAt: '2026-01-02T10:00:00.000Z',
+        updatedAt: '2026-01-02T10:00:00.000Z',
+      }),
+      parseTheaterReview({
+        id: 'v3',
+        title: '작품 3',
+        watchedDate: '2026-01-03',
+        personalCode: '3',
+        showTime: '19:30',
+        venue: '경기아트센터소극장',
+        selectionReason: '',
+        critique: { directionAndScript: '메모', acting: '', stagecraft: '' },
+        postscripts: [],
+        hashtags: [],
+        hideHashtagsOnCopy: false,
+        internalThemes: [],
+        createdAt: '2026-01-03T10:00:00.000Z',
+        updatedAt: '2026-01-03T10:00:00.000Z',
+      }),
+    ];
+
+    await useTheaterStore.getState().startLocalTestMode(db);
+    const user = userEvent.setup();
+
+    render(
+      <MemoryRouter initialEntries={['/settings']}>
+        <SettingsPage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText('띄어쓰기·표기 중복')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '표기 통일 실행' }));
+    const confirmDialog = screen.getByRole('dialog');
+    await user.click(within(confirmDialog).getByRole('button', { name: '일괄 변경' }));
+
+    await waitFor(() => {
+      const venues = useTheaterStore.getState().db?.reviews.map((r) => r.venue) ?? [];
+      expect(venues.every((v) => v === '경기아트센터 소극장')).toBe(true);
+    });
   });
 });

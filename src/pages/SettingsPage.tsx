@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  Building2,
   CheckCircle2,
   Cloud,
   Database,
@@ -18,6 +19,10 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { hasGoogleClientId } from '@/services/auth/googleAuth';
+import {
+  detectVenueMergeCandidates,
+  type VenueMergeCandidate,
+} from '@/services/analytics/venueNormalizer';
 import {
   getDefaultWorkerUrlFromEnv,
   getStoredWorkerClientKey,
@@ -52,6 +57,7 @@ export function SettingsPage() {
   const createManualBackup = useTheaterStore((s) => s.createManualBackup);
   const restoreBackup = useTheaterStore((s) => s.restoreBackup);
   const uploadPhotoBundle = useTheaterStore((s) => s.uploadPhotoBundle);
+  const renameVenuesBulk = useTheaterStore((s) => s.renameVenuesBulk);
   const showToast = useTheaterStore((s) => s.showToast);
 
   const reviews = db?.reviews ?? [];
@@ -86,6 +92,61 @@ export function SettingsPage() {
 
   // 초기화 다이얼로그
   const [signOutDialogOpen, setSignOutDialogOpen] = useState(false);
+
+  // 공연장 일괄 정리 상태 (1-A)
+  const venueCandidates = useMemo(() => detectVenueMergeCandidates(reviews), [reviews]);
+  const rawVenueOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const r of reviews) {
+      const v = r.venue.trim();
+      if (!v) continue;
+      counts.set(v, (counts.get(v) ?? 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'ko'))
+      .map(([name, count]) => ({ name, count }));
+  }, [reviews]);
+
+  const [candidateTargets, setCandidateTargets] = useState<Record<string, string>>({});
+  const [candidateSelectedMap, setCandidateSelectedMap] = useState<Record<string, string[]>>({});
+  const [manualSourceVenue, setManualSourceVenue] = useState('');
+  const [manualTargetVenue, setManualTargetVenue] = useState('');
+  const [pendingVenueMerge, setPendingVenueMerge] = useState<{
+    title: string;
+    mappings: Record<string, string>;
+    summaryLines: string[];
+  } | null>(null);
+  const [mergingVenues, setMergingVenues] = useState(false);
+
+  useEffect(() => {
+    setCandidateTargets((prev) => {
+      const next: Record<string, string> = {};
+      for (const cand of venueCandidates) {
+        next[cand.id] = prev[cand.id] ?? cand.suggestedCanonical;
+      }
+      return next;
+    });
+    setCandidateSelectedMap((prev) => {
+      const next: Record<string, string[]> = {};
+      for (const cand of venueCandidates) {
+        if (prev[cand.id]) {
+          next[cand.id] = prev[cand.id].filter((v) =>
+            cand.variants.some((item) => item.rawVenue === v),
+          );
+        } else if (cand.kind === 'spelling_duplicate') {
+          next[cand.id] = cand.variants
+            .map((v) => v.rawVenue)
+            .filter((v) => v !== cand.suggestedCanonical);
+        } else {
+          // 계층 혼재 후보는 세부 홀 미기재 항목만 기본 선택 (실제 다른 홀 오병합 방지)
+          next[cand.id] = cand.variants
+            .filter((v) => v.isUnspecified)
+            .map((v) => v.rawVenue);
+        }
+      }
+      return next;
+    });
+  }, [venueCandidates]);
 
   const jsonInputRef = useRef<HTMLInputElement | null>(null);
   const bundleInputRef = useRef<HTMLInputElement | null>(null);
@@ -258,6 +319,60 @@ export function SettingsPage() {
       showToast(err instanceof Error ? err.message : '백업 복원에 실패했습니다.', 'danger');
     } finally {
       setRestoring(false);
+    }
+  };
+
+  const handleRequestCandidateMerge = (cand: VenueMergeCandidate) => {
+    const target = (candidateTargets[cand.id] ?? cand.suggestedCanonical).trim();
+    const selected = (candidateSelectedMap[cand.id] ?? []).filter((v) => v !== target);
+    if (!target) {
+      showToast('통일할 대표 공연장 이름을 입력해 주세요.', 'warn');
+      return;
+    }
+    if (selected.length === 0) {
+      showToast('변경할 기존 표기를 1개 이상 선택해 주세요.', 'warn');
+      return;
+    }
+    const mappings: Record<string, string> = {};
+    for (const raw of selected) mappings[raw] = target;
+    setPendingVenueMerge({
+      title: '공연장 표기 일괄 통일',
+      mappings,
+      summaryLines: selected.map((s) => `• '${s}' → '${target}'`),
+    });
+  };
+
+  const handleRequestManualVenueMerge = () => {
+    const src = manualSourceVenue.trim();
+    const dst = manualTargetVenue.trim();
+    if (!src || !dst) {
+      showToast('변경할 원본 공연장과 새 대표 공연장을 모두 입력해 주세요.', 'warn');
+      return;
+    }
+    if (src === dst) {
+      showToast('원본 표기와 대상 표기가 동일합니다.', 'warn');
+      return;
+    }
+    setPendingVenueMerge({
+      title: '공연장 표기 수동 변경',
+      mappings: { [src]: dst },
+      summaryLines: [`• '${src}' → '${dst}'`],
+    });
+  };
+
+  const handleConfirmVenueMerge = async () => {
+    if (!pendingVenueMerge) return;
+    setMergingVenues(true);
+    try {
+      const res = await renameVenuesBulk(pendingVenueMerge.mappings);
+      showToast(`공연장 표기 ${res.updatedCount}건을 일괄 정리했습니다.`, 'ok');
+      setPendingVenueMerge(null);
+      setManualSourceVenue('');
+      setManualTargetVenue('');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '공연장 일괄 변경 실패', 'danger');
+    } finally {
+      setMergingVenues(false);
     }
   };
 
@@ -697,7 +812,154 @@ export function SettingsPage() {
         </div>
       </section>
 
-      {/* 4. 중복 / 정합성 점검 도구 */}
+      {/* 4. 공연장 표기 일괄 정리 · 병합 (1-A) */}
+      <section className="space-y-4 rounded-2xl border border-subtle bg-surface p-5 shadow-card">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Building2 className="h-5 w-5 text-velvet" />
+            <div>
+              <h2 className="text-sm font-bold text-primary">공연장 표기 일괄 정리 · 병합</h2>
+              <p className="text-[11px] text-secondary">
+                띄어쓰기·외래어(씨어터/시어터) 차이나 세부 홀 미기재 표기를 실제 데이터에서 한 번에 통일합니다.
+              </p>
+            </div>
+          </div>
+          <span className="rounded-full bg-elevated px-2.5 py-1 text-[11px] font-bold tabular-nums text-secondary">
+            감지된 후보 {venueCandidates.length}건
+          </span>
+        </div>
+
+        {venueCandidates.length === 0 ? (
+          <p className="rounded-xl border border-subtle bg-canvas/60 px-4 py-3 text-xs text-status-ok">
+            자동 감지된 띄어쓰기 중복이나 미기재 혼재 공연장이 없습니다.
+          </p>
+        ) : (
+          <div className="space-y-3">
+            {venueCandidates.map((cand) => {
+              const targetVal = candidateTargets[cand.id] ?? cand.suggestedCanonical;
+              const selectedSet = new Set(candidateSelectedMap[cand.id] ?? []);
+
+              return (
+                <div
+                  key={cand.id}
+                  className="space-y-3 rounded-xl border border-subtle bg-canvas/60 p-4 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                        cand.kind === 'spelling_duplicate'
+                          ? 'bg-status-warn/15 text-status-warn'
+                          : 'bg-spotlight/15 text-spotlight'
+                      }`}
+                    >
+                      {cand.kind === 'spelling_duplicate'
+                        ? '띄어쓰기·표기 중복'
+                        : '세부 홀 미기재 혼재'}
+                    </span>
+                    <span className="tabular-nums text-[11px] text-secondary">
+                      총 {cand.totalCount}편 영향
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    {cand.variants.map((v) => {
+                      const checked = selectedSet.has(v.rawVenue);
+                      return (
+                        <label
+                          key={v.rawVenue}
+                          className={`flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 ${
+                            checked
+                              ? 'border-velvet/50 bg-velvet/10 text-primary'
+                              : 'border-subtle bg-surface text-secondary'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) => {
+                              setCandidateSelectedMap((prev) => {
+                                const cur = new Set(prev[cand.id] ?? []);
+                                if (e.target.checked) {
+                                  cur.add(v.rawVenue);
+                                } else {
+                                  cur.delete(v.rawVenue);
+                                }
+                                return { ...prev, [cand.id]: Array.from(cur) };
+                              });
+                            }}
+                            className="h-3.5 w-3.5 accent-velvet"
+                          />
+                          <span className="font-medium">{v.rawVenue}</span>
+                          <span className="tabular-nums text-[10px] text-muted">({v.count})</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-secondary">통일할 이름:</span>
+                    <input
+                      type="text"
+                      value={targetVal}
+                      aria-label={`${cand.suggestedCanonical} 대표 공연장명`}
+                      onChange={(e) =>
+                        setCandidateTargets((prev) => ({ ...prev, [cand.id]: e.target.value }))
+                      }
+                      className="min-w-[200px] flex-1 rounded-xl border border-subtle bg-surface px-3 py-1.5 text-xs text-primary focus:border-velvet focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleRequestCandidateMerge(cand)}
+                      className="rounded-xl bg-velvet px-3.5 py-1.5 text-xs font-bold text-white hover:bg-velvet-hover"
+                    >
+                      표기 통일 실행
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* 임의 수동 일괄 변경 */}
+        <div className="space-y-2 rounded-xl border border-dashed border-subtle bg-elevated/40 p-3.5 text-xs">
+          <div className="font-bold text-primary">임의 공연장 직접 변경 / 병합</div>
+          <div className="grid gap-2 sm:grid-cols-12">
+            <select
+              aria-label="변경할 기존 공연장 선택"
+              value={manualSourceVenue}
+              onChange={(e) => setManualSourceVenue(e.target.value)}
+              className="rounded-xl border border-subtle bg-surface px-3 py-2 text-xs text-primary sm:col-span-5 focus:border-velvet focus:outline-none"
+            >
+              <option value="">기존 공연장 선택...</option>
+              {rawVenueOptions.map((opt) => (
+                <option key={opt.name} value={opt.name}>
+                  {opt.name} ({opt.count}편)
+                </option>
+              ))}
+            </select>
+
+            <input
+              type="text"
+              value={manualTargetVenue}
+              onChange={(e) => setManualTargetVenue(e.target.value)}
+              placeholder="새 대표 공연장명 입력 (예: LG아트센터 시그니처홀)"
+              aria-label="새 대표 공연장명 입력"
+              className="rounded-xl border border-subtle bg-surface px-3 py-2 text-xs text-primary sm:col-span-5 focus:border-velvet focus:outline-none"
+            />
+
+            <button
+              type="button"
+              onClick={handleRequestManualVenueMerge}
+              className="rounded-xl border border-subtle bg-surface px-3 py-2 text-xs font-bold text-primary hover:border-velvet/40 hover:text-velvet sm:col-span-2"
+            >
+              일괄 변경
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* 5. 중복 / 정합성 점검 도구 */}
       <section className="space-y-3 rounded-2xl border border-subtle bg-surface p-5 shadow-card">
         <div className="flex items-center gap-2">
           <ShieldCheck className="h-5 w-5 text-status-ok" />
@@ -797,6 +1059,22 @@ export function SettingsPage() {
           setSignOutDialogOpen(false);
         }}
         onCancel={() => setSignOutDialogOpen(false)}
+      />
+
+      {/* 공연장 표기 일괄 통일 확인 모달 */}
+      <ConfirmDialog
+        open={Boolean(pendingVenueMerge)}
+        title={pendingVenueMerge?.title ?? '공연장 표기 통일'}
+        message={
+          pendingVenueMerge
+            ? `아래 공연장 표기를 일괄 변경하고 Google Drive에 반영할까요?\n\n${pendingVenueMerge.summaryLines.join('\n')}`
+            : ''
+        }
+        confirmLabel="일괄 변경"
+        tone="primary"
+        busy={mergingVenues}
+        onConfirm={handleConfirmVenueMerge}
+        onCancel={() => setPendingVenueMerge(null)}
       />
     </div>
   );

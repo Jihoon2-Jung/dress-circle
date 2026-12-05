@@ -222,18 +222,18 @@ JH_Dress_Circle/
 │   │   ├── common/                 # ConfirmDialog, SyncBadge, ToastBar, BottomSheet, PhotoLightbox, ConflictModal
 │   │   ├── layout/                 # AppShell, TopHeader, DesktopSidebar, BottomNav
 │   │   ├── reviews/                # ReviewCard, ReviewDetailSheet, HybridSearchBar, SimilarReviewsPanel
-│   │   └── compose/                # ReviewEditor (9단), InstagramPreviewPanel, AutoCompleteInput, RewatchBanner
+│   │   └── compose/                # ReviewEditor (9단), InstagramPreviewPanel, SmartPasteModal, AutoCompleteInput, RewatchBanner
 │   ├── pages/
 │   │   ├── ReviewsPage.tsx         # 탭 1: 하이브리드 검색 · 탐색
-│   │   ├── ComposePage.tsx         # 탭 2: 9단 구조화 작성 · 실시간 복사 미리보기
-│   │   ├── ArchivePage.tsx         # 탭 3: 연도·극장·인물·N차 아카이브
-│   │   ├── SettingsPage.tsx        # 탭 4: Google Drive · 백업 · Workers AI 임베딩 관리
+│   │   ├── ComposePage.tsx         # 탭 2: 9단 구조화 작성 · AI 붙여넣기 · 실시간 복사 미리보기
+│   │   ├── ArchivePage.tsx         # 탭 3: 복합 공연장 트리 · 3탭 인사이트 · N차 아카이브
+│   │   ├── SettingsPage.tsx        # 탭 4: Google Drive · 백업 · 공연장 일괄 정리 · Workers AI 관리
 │   │   └── OnboardingView.tsx      # 초기 실행 / Google 로그인 / JSON Import
 │   ├── services/
 │   │   ├── auth/                   # Google Auth 어댑터 (Web GIS + 확장 가능한 인터페이스)
-│   │   ├── formatter/              # instagramFormatter.ts (9단 포맷터 + 태그 생략 + 글자수)
+│   │   ├── formatter/              # instagramFormatter.ts (9단 포맷터) + reviewParser.ts (AI JSON/인스타글 스마트 붙여넣기)
 │   │   ├── search/                 # hybridSearch.ts + embeddingClient.ts + vectorCodec.ts
-│   │   ├── analytics/              # archiveCalculator.ts (연도/극장/인물/N차 집계 순수 함수)
+│   │   ├── analytics/              # archiveCalculator.ts + venueNormalizer.ts (공연장 트리·일괄 병합·제목 정규화)
 │   │   ├── media/                  # imageProcessor.ts + photoPicker.ts + photoLoader.ts
 │   │   └── storage/                # googleDriveAdapter.ts + localOnlyAdapter.ts + syncEngine.ts + localCache.ts
 │   ├── store/useTheaterStore.ts
@@ -245,7 +245,8 @@ JH_Dress_Circle/
 │   ├── schemaValidation.test.ts    # Zod 실달력, 별점 부재, PK 유일성
 │   ├── syncConflict.test.ts        # 충돌 감지, 백업, 복원
 │   ├── theaterStore.test.ts        # CRUD, N차 감지, 임베딩 해시 증분 플래그
-│   ├── uiComponents.test.tsx       # ComposePage(9단/태그토글), ReviewsPage(검색/상세)
+│   ├── venueAndParser.test.ts      # 공연장 정규화/트리/병합후보, 부제 제목 정규화, AI JSON/인스타 스마트 파서
+│   ├── uiComponents.test.tsx       # ComposePage(9단/스마트붙여넣기), ReviewsPage, ArchivePage, SettingsPage(일괄병합)
 │   └── test_instagram_theater_importer.py # 151건 파서, Mojibake, AI JSON 반영, theater_db 내보내기
 └── .github/workflows/deploy.yml    # GitHub Pages 자동 빌드/테스트/배포
 ```
@@ -279,7 +280,7 @@ JH_Dress_Circle/
 
 ## 8. 최종 완료 기준 (Definition of Done)
 
-- [x] `npm run typecheck`, `npm run test` (6 스위트 38건), `npm run build` (PWA `dist/sw.js` 포함), Python 단위 테스트 (6건) 100% 통과
+- [x] `npm run typecheck`, `npm run test` (7 스위트 47건), `npm run build` (PWA `dist/sw.js` 포함), Python 단위 테스트 (6건) 100% 통과
 - [x] **9단 작성기 → 인스타 복사** 시 별점 없이 `제목 / 날짜-개인코드 시각 (런타임분) / 극장 / 선택이유 / 한줄평 / 비평 3축 / 추천여부 / + 부록 / 해시태그(빈 줄 없이 다음 줄, 숨김 옵션 반영)` 순서로 정확히 출력
 - [x] 부정적 후기 `해시태그 생략` ON 시 DB 검색은 유지하면서 복사본에서만 `#태그` 완벽 제거
 - [x] 정확한 키워드뿐 아니라 문장형·맥락 질의 시 Cloudflare Workers AI(`bge-m3`) 하이브리드 검색이 관련 후기를 상단에 추천하고, 오프라인에서도 키워드 검색으로 정상 동작

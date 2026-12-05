@@ -1,6 +1,6 @@
-import { Filter, PenSquare, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { Filter, PenSquare, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { HybridSearchBar } from '@/components/reviews/HybridSearchBar';
 import { ReviewCard } from '@/components/reviews/ReviewCard';
@@ -9,6 +9,11 @@ import {
   buildRewatchIndex,
   splitSelectionReasonEntities,
 } from '@/services/analytics/archiveCalculator';
+import {
+  buildNormalizedVenueList,
+  matchesVenueFilter,
+  normalizePlayTitleKey,
+} from '@/services/analytics/venueNormalizer';
 import {
   fetchEmbeddings,
   getDefaultWorkerUrlFromEnv,
@@ -27,6 +32,7 @@ import type { TheaterReview } from '@/types/schema';
 
 export function ReviewsPage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const db = useTheaterStore((s) => s.db);
   const embeddingIndex = useTheaterStore((s) => s.embeddingIndex);
   const maskPersonalCode = useTheaterStore((s) => s.maskPersonalCode);
@@ -42,10 +48,28 @@ export function ReviewsPage() {
   const hasEmbeddings = Object.keys(embeddingIndex.records).length > 0;
   const semanticConfigured = Boolean(workerUrl && hasEmbeddings);
 
-  const [selectedReviewId, setSelectedReviewId] = useState<string | null>(null);
+  const [selectedReviewId, setSelectedReviewId] = useState<string | null>(
+    () => searchParams.get('review'),
+  );
   const [deleteTarget, setDeleteTarget] = useState<TheaterReview | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [filtersExpanded, setFiltersExpanded] = useState(false);
+
+  const urlReviewParam = searchParams.get('review');
+  useEffect(() => {
+    if (urlReviewParam) {
+      setSelectedReviewId(urlReviewParam);
+    }
+  }, [urlReviewParam]);
+
+  const handleCloseDetail = () => {
+    setSelectedReviewId(null);
+    if (searchParams.has('review')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('review');
+      setSearchParams(next, { replace: true });
+    }
+  };
 
   // 맥락 검색 쿼리 임베딩 상태
   const [semanticState, setSemanticState] = useState<{
@@ -125,18 +149,23 @@ export function ReviewsPage() {
     const years = Array.from(new Set(reviews.map((r) => r.watchedDate.slice(0, 4)))).sort((a, b) =>
       b.localeCompare(a),
     );
-    const venues = Array.from(new Set(reviews.map((r) => r.venue.trim()).filter(Boolean))).sort(
-      (a, b) => a.localeCompare(b, 'ko'),
-    );
-    const entityCounts = new Map<string, number>();
+    const venues = buildNormalizedVenueList(reviews).map((v) => v.label);
+    const entityCounts = new Map<string, { label: string; count: number }>();
     for (const r of reviews) {
       for (const e of splitSelectionReasonEntities(r.selectionReason)) {
-        entityCounts.set(e, (entityCounts.get(e) ?? 0) + 1);
+        const k = compactText(e);
+        if (!k) continue;
+        const cur = entityCounts.get(k);
+        if (cur) {
+          cur.count += 1;
+        } else {
+          entityCounts.set(k, { label: e, count: 1 });
+        }
       }
     }
-    const entities = Array.from(entityCounts.entries())
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'ko'))
-      .map(([name]) => name);
+    const entities = Array.from(entityCounts.values())
+      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'ko'))
+      .map((item) => item.label);
 
     return { years, venues, entities };
   }, [reviews]);
@@ -145,15 +174,23 @@ export function ReviewsPage() {
     searchFilter.year !== 'all' ||
     searchFilter.venue !== 'all' ||
     searchFilter.entity !== 'all' ||
+    searchFilter.theme !== 'all' ||
     searchFilter.recommendation !== 'all' ||
-    searchFilter.rewatchOnly;
+    searchFilter.rewatchOnly ||
+    Boolean(searchFilter.titleGroupKey);
 
   const filteredMatches = useMemo((): HybridSearchMatch[] => {
     const preFiltered = reviews.filter((r) => {
+      if (
+        searchFilter.titleGroupKey &&
+        normalizePlayTitleKey(r.title) !== searchFilter.titleGroupKey
+      ) {
+        return false;
+      }
       if (searchFilter.year !== 'all' && r.watchedDate.slice(0, 4) !== searchFilter.year) {
         return false;
       }
-      if (searchFilter.venue !== 'all' && r.venue.trim() !== searchFilter.venue) {
+      if (!matchesVenueFilter(r.venue, searchFilter.venue)) {
         return false;
       }
       if (searchFilter.entity !== 'all') {
@@ -162,7 +199,16 @@ export function ReviewsPage() {
           return false;
         }
       }
+      if (searchFilter.theme !== 'all') {
+        const targetTheme = compactText(searchFilter.theme);
+        if (!r.internalThemes.some((th) => compactText(th) === targetTheme)) {
+          return false;
+        }
+      }
       if (searchFilter.recommendation === 'recommended' && r.recommendationStatus !== 'recommended') {
+        return false;
+      }
+      if (searchFilter.recommendation === 'mixed' && r.recommendationStatus !== 'mixed') {
         return false;
       }
       if (searchFilter.recommendation === 'hidden_tags' && !r.hideHashtagsOnCopy) {
@@ -307,16 +353,59 @@ export function ReviewsPage() {
           </div>
         </div>
 
+        {/* 활성 드릴다운 전용 필터 칩 (작품명 / 복합공연장 / 테마) */}
+        {(searchFilter.titleGroupKey ||
+          searchFilter.venue.startsWith('complex:') ||
+          searchFilter.theme !== 'all') && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {searchFilter.titleGroupKey && (
+              <button
+                type="button"
+                onClick={() => setSearchFilter({ titleGroupKey: null, titleGroupLabel: null })}
+                className="inline-flex items-center gap-1 rounded-full border border-spotlight/40 bg-spotlight/15 px-3 py-1 text-xs font-bold text-spotlight hover:bg-spotlight/25"
+              >
+                <span>작품: {searchFilter.titleGroupLabel ?? searchFilter.titleGroupKey}</span>
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+            {searchFilter.venue.startsWith('complex:') && (
+              <button
+                type="button"
+                onClick={() => setSearchFilter({ venue: 'all', venueLabel: null })}
+                className="inline-flex items-center gap-1 rounded-full border border-velvet/35 bg-velvet/10 px-3 py-1 text-xs font-bold text-velvet hover:bg-velvet/20"
+              >
+                <span>공연장: {searchFilter.venueLabel ?? searchFilter.venue}</span>
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+            {searchFilter.theme !== 'all' && (
+              <button
+                type="button"
+                onClick={() => setSearchFilter({ theme: 'all' })}
+                className="inline-flex items-center gap-1 rounded-full border border-velvet/35 bg-velvet/10 px-3 py-1 text-xs font-bold text-velvet hover:bg-velvet/20"
+              >
+                <span>테마: {searchFilter.theme}</span>
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        )}
+
         {/* 상세 필터 바 */}
         {(filtersExpanded || hasActiveFilters) && (
           <div className="grid gap-2.5 rounded-2xl border border-subtle bg-surface p-3.5 shadow-card sm:grid-cols-2 lg:grid-cols-5">
             <select
               aria-label="공연장 필터"
               value={searchFilter.venue}
-              onChange={(e) => setSearchFilter({ venue: e.target.value })}
+              onChange={(e) => setSearchFilter({ venue: e.target.value, venueLabel: null })}
               className="rounded-xl border border-subtle bg-elevated/60 px-3 py-2 text-xs font-medium text-primary focus:border-velvet focus:outline-none"
             >
               <option value="all">모든 공연장</option>
+              {searchFilter.venue.startsWith('complex:') && (
+                <option value={searchFilter.venue}>
+                  {searchFilter.venueLabel ?? searchFilter.venue}
+                </option>
+              )}
               {filterOptions.venues.map((v) => (
                 <option key={v} value={v}>
                   {v}
@@ -348,6 +437,7 @@ export function ReviewsPage() {
             >
               <option value="all">모든 후기 상태</option>
               <option value="recommended">추천 명시 글</option>
+              <option value="mixed">호불호·조건부 글</option>
               <option value="hidden_tags">태그 비공개(부정) 글</option>
               <option value="not_recommended">비추천·아쉬움 글</option>
             </select>
@@ -446,10 +536,10 @@ export function ReviewsPage() {
         allReviews={reviews}
         embeddingIndex={embeddingIndex}
         maskPersonalCode={maskPersonalCode}
-        onClose={() => setSelectedReviewId(null)}
+        onClose={handleCloseDetail}
         onSelectReview={(id) => setSelectedReviewId(id)}
         onEdit={(id) => {
-          setSelectedReviewId(null);
+          handleCloseDetail();
           navigate(`/compose?edit=${encodeURIComponent(id)}`);
         }}
         onRequestDelete={(rev) => setDeleteTarget(rev)}

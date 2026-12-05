@@ -1,3 +1,4 @@
+import { normalizePlayTitleKey, normalizeVenueKey } from '@/services/analytics/venueNormalizer';
 import type { TheaterEmbeddingIndex, TheaterReview } from '@/types/schema';
 import { cosineSimilarity, dequantizeQ8B64ToFloat32 } from './vectorCodec';
 
@@ -400,11 +401,13 @@ export interface SimilarReviewMatch {
   sharedReasons: string[];
 }
 
+const META_STOPWORDS = new Set(['극단', '연출', '배우', '출연', '작품', '작가', '공연', '재관람']);
+
 function tokenizeMeta(value: string): Set<string> {
   return new Set(
     normalizeKoreanText(value)
       .split(' ')
-      .filter((t) => t.length >= 2),
+      .filter((t) => t.length >= 2 && !META_STOPWORDS.has(t)),
   );
 }
 
@@ -425,15 +428,15 @@ export function findSimilarReviews(
 
   const targetThemes = new Set(targetReview.internalThemes.map((t) => compactText(t)));
   const targetReasonTokens = tokenizeMeta(targetReview.selectionReason);
-  const targetVenueCompact = compactText(targetReview.venue);
-  const targetTitleCompact = compactText(targetReview.title);
+  const targetVenueKey = normalizeVenueKey(targetReview.venue);
+  const targetTitleKey = normalizePlayTitleKey(targetReview.title);
 
   const candidates: SimilarReviewMatch[] = [];
 
   for (const candidate of allReviews) {
     if (candidate.id === targetReview.id) continue;
-    // 동일 작품 N차 재관람은 별도 N차 타임라인에서 보여주므로 유사 작품 추천에서는 제외
-    if (compactText(candidate.title) === targetTitleCompact) continue;
+    // 동일 작품(부제/띄어쓰기 변형 포함) N차 재관람은 별도 N차 타임라인에서 보여주므로 유사 작품 추천에서는 제외
+    if (normalizePlayTitleKey(candidate.title) === targetTitleKey) continue;
 
     let vectorSim: number | null = null;
     if (targetVec && embeddingIndex) {
@@ -458,7 +461,7 @@ export function findSimilarReviews(
     }
 
     const sameVenue =
-      targetVenueCompact.length > 0 && compactText(candidate.venue) === targetVenueCompact;
+      targetVenueKey.length > 0 && normalizeVenueKey(candidate.venue) === targetVenueKey;
 
     const themeOverlap =
       targetThemes.size > 0

@@ -62,16 +62,25 @@ export type SyncStatus =
   | 'auth_required'
   | 'error';
 
-export type RecommendationFilter = 'all' | 'recommended' | 'hidden_tags' | 'not_recommended';
+export type RecommendationFilter =
+  | 'all'
+  | 'recommended'
+  | 'mixed'
+  | 'not_recommended'
+  | 'hidden_tags';
 export type ReviewSortOrder = 'date_desc' | 'date_asc' | 'relevance' | 'title_asc';
 
 export interface SearchFilterState {
   query: string;
   year: string; // 'all' | '2026' | ...
-  venue: string; // 'all' | venue name
+  venue: string; // 'all' | canonical venue name | 'complex:<complexKey>'
+  venueLabel: string | null;
   entity: string; // 'all' | troupe/person keyword
+  theme: string; // 'all' | internalTheme
   recommendation: RecommendationFilter;
   rewatchOnly: boolean;
+  titleGroupKey: string | null;
+  titleGroupLabel: string | null;
   sortBy: ReviewSortOrder;
 }
 
@@ -123,9 +132,13 @@ export const DEFAULT_SEARCH_FILTER: SearchFilterState = {
   query: '',
   year: 'all',
   venue: 'all',
+  venueLabel: null,
   entity: 'all',
+  theme: 'all',
   recommendation: 'all',
   rewatchOnly: false,
+  titleGroupKey: null,
+  titleGroupLabel: null,
   sortBy: 'date_desc',
 };
 
@@ -214,6 +227,7 @@ interface TheaterStoreState {
   addReview: (input: ReviewInput) => Promise<TheaterReview>;
   updateReview: (reviewId: string, input: ReviewInput) => Promise<TheaterReview>;
   deleteReview: (reviewId: string) => Promise<void>;
+  renameVenuesBulk: (mappings: Record<string, string>) => Promise<{ updatedCount: number }>;
 
   importDatabase: (
     raw: unknown,
@@ -845,6 +859,53 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
       }
 
       void pushEmbeddingsIfPossible();
+    },
+
+    renameVenuesBulk: async (mappings) => {
+      const currentDb = get().db;
+      if (!currentDb) return { updatedCount: 0 };
+
+      const normalizedMap = new Map<string, string>();
+      for (const [oldRaw, nextVal] of Object.entries(mappings)) {
+        const trimmedOld = oldRaw.trim();
+        const trimmedNew = nextVal.trim();
+        if (trimmedOld && trimmedNew && trimmedOld !== trimmedNew) {
+          normalizedMap.set(trimmedOld, trimmedNew);
+        }
+      }
+      if (normalizedMap.size === 0) {
+        return { updatedCount: 0 };
+      }
+
+      const nowIso = new Date().toISOString();
+      let updatedCount = 0;
+      const nextReviews = currentDb.reviews.map((review) => {
+        const replacement = normalizedMap.get(review.venue.trim());
+        if (!replacement || replacement === review.venue) {
+          return review;
+        }
+        updatedCount += 1;
+        return parseTheaterReview({
+          ...review,
+          venue: replacement,
+          updatedAt: nowIso,
+        });
+      });
+
+      if (updatedCount === 0) {
+        return { updatedCount: 0 };
+      }
+
+      const nextDb: TheaterDatabase = {
+        ...currentDb,
+        metadata: {
+          ...currentDb.metadata,
+          lastModifiedAt: nowIso,
+        },
+        reviews: nextReviews,
+      };
+      await commitDbMutation(nextDb);
+      return { updatedCount };
     },
 
     importDatabase: async (raw, mode) => {

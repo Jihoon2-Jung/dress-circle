@@ -1,9 +1,19 @@
-import { Check, ClipboardCopy, Eye, PenSquare, RotateCcw, Save } from 'lucide-react';
+import {
+  Bot,
+  Check,
+  ClipboardCopy,
+  ClipboardPaste,
+  Eye,
+  PenSquare,
+  RotateCcw,
+  Save,
+} from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { InstagramPreviewPanel } from '@/components/compose/InstagramPreviewPanel';
 import { ReviewEditor } from '@/components/compose/ReviewEditor';
+import { SmartPasteModal } from '@/components/compose/SmartPasteModal';
 import {
   collectAutocompleteCatalog,
   getRewatchHistory,
@@ -13,6 +23,7 @@ import {
   formatReviewForInstagram,
   type InstagramFormattableReview,
 } from '@/services/formatter/instagramFormatter';
+import { SINGLE_REVIEW_AI_PROMPT } from '@/services/formatter/reviewParser';
 import {
   clearComposeDraft,
   loadComposeDraft,
@@ -128,6 +139,7 @@ export function ComposePage() {
   const [saving, setSaving] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [resetDialogOpen, setResetDialogOpen] = useState(false);
+  const [smartPasteOpen, setSmartPasteOpen] = useState(false);
 
   // 백그라운드 Drive 동기화가 발생해도 현재 편집 중인 드래프트가 덮어씌워지지 않도록 useRef 가드 (SPEC_1 §5.3)
   const initializedKeyRef = useRef<string | null>(null);
@@ -265,6 +277,46 @@ export function ComposePage() {
     showToast('작성 중인 내용을 초기화했습니다.', 'info');
   };
 
+  const handleCopyAiPrompt = async () => {
+    const ok = await copyTextToClipboard(SINGLE_REVIEW_AI_PROMPT);
+    if (ok) {
+      showToast(
+        'AI 다듬기용 프롬프트를 복사했습니다. ChatGPT/Gemini에 메모와 함께 붙여넣어 주세요.',
+        'ok',
+      );
+    }
+  };
+
+  const handleApplySmartPaste = (
+    patch: Partial<ComposeDraftPayload>,
+    mode: 'overwrite' | 'fill_empty',
+  ) => {
+    handleDraftChange((prev) => {
+      if (mode === 'overwrite') {
+        return { ...prev, ...patch };
+      }
+      const next = { ...prev };
+      const nextMap = next as unknown as Record<string, unknown>;
+      for (const [k, v] of Object.entries(patch) as Array<
+        [keyof ComposeDraftPayload, ComposeDraftPayload[keyof ComposeDraftPayload]]
+      >) {
+        if (v === undefined) continue;
+        const cur = prev[k];
+        if (typeof cur === 'string' && cur.trim() === '' && typeof v === 'string') {
+          nextMap[k] = v;
+        } else if (Array.isArray(cur) && cur.length === 0 && Array.isArray(v)) {
+          nextMap[k] = v;
+        } else if (k === 'recommendationStatus' && cur === 'unspecified') {
+          nextMap[k] = v;
+        } else if (k === 'hideHashtagsOnCopy' && !cur && typeof v === 'boolean') {
+          nextMap[k] = v;
+        }
+      }
+      return next;
+    });
+    showToast('붙여넣은 내용을 9단 입력 폼에 자동 채움했습니다.', 'ok');
+  };
+
   return (
     <div className="space-y-4">
       {/* 상단 제목 & 액션 */}
@@ -318,6 +370,32 @@ export function ComposePage() {
           {validationError}
         </div>
       )}
+
+      {/* AI 다듬기 워크플로우 툴바 (2-B 프롬프트 복사 + 2-A/B 하이브리드 붙여넣기 자동 채움) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-subtle bg-surface px-4 py-2.5 shadow-card">
+        <div className="text-xs text-secondary">
+          <span className="font-bold text-primary">AI 글 다듬기 연동:</span>{' '}
+          순서 없이 적은 메모를 AI로 다듬은 뒤 복사해 오면 9단 폼이 한 번에 채워집니다.
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void handleCopyAiPrompt()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-subtle bg-elevated px-3 py-1.5 text-xs font-bold text-primary transition-colors hover:border-spotlight/50 hover:text-spotlight"
+          >
+            <Bot className="h-3.5 w-3.5 text-spotlight" />
+            AI 다듬기용 프롬프트 복사
+          </button>
+          <button
+            type="button"
+            onClick={() => setSmartPasteOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-velvet/35 bg-velvet/10 px-3 py-1.5 text-xs font-bold text-velvet transition-colors hover:bg-velvet hover:text-white"
+          >
+            <ClipboardPaste className="h-3.5 w-3.5" />
+            AI 글 붙여넣기 자동 채움
+          </button>
+        </div>
+      </div>
 
       {/* 모바일 전용 작성/미리보기 세그먼트 토글 */}
       <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-subtle bg-surface p-1 lg:hidden">
@@ -376,6 +454,12 @@ export function ComposePage() {
         tone="danger"
         onConfirm={handleConfirmReset}
         onCancel={() => setResetDialogOpen(false)}
+      />
+
+      <SmartPasteModal
+        open={smartPasteOpen}
+        onClose={() => setSmartPasteOpen(false)}
+        onApply={handleApplySmartPaste}
       />
     </div>
   );
