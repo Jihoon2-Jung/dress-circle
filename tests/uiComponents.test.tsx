@@ -1,11 +1,13 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ArchivePage } from '@/pages/ArchivePage';
 import { ComposePage } from '@/pages/ComposePage';
 import { ReviewsPage } from '@/pages/ReviewsPage';
 import { SettingsPage } from '@/pages/SettingsPage';
+import * as imageProcessor from '@/services/media/imageProcessor';
+import * as photoPicker from '@/services/media/photoPicker';
 import { LocalOnlyAdapter } from '@/services/storage/localOnlyAdapter';
 import { setStorageAdaptersForTest, useTheaterStore } from '@/store/useTheaterStore';
 import { createEmptyTheaterDatabase, parseTheaterReview } from '@/types/validation';
@@ -70,6 +72,10 @@ describe('UI 컴포넌트 통합 테스트 (ComposePage & ReviewsPage)', () => {
     setStorageAdaptersForTest({ local: new LocalOnlyAdapter() });
     await useTheaterStore.getState().signOutAndReset();
     await useTheaterStore.getState().startLocalTestMode(seedSampleDb());
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it('ComposePage에서 9단 구조 입력 및 해시태그 생략 토글이 실시간 인스타 미리보기에 즉시 반영된다', async () => {
@@ -452,6 +458,97 @@ describe('UI 컴포넌트 통합 테스트 (ComposePage & ReviewsPage)', () => {
     await waitFor(() => {
       const venues = useTheaterStore.getState().db?.reviews.map((r) => r.venue) ?? [];
       expect(venues.every((v) => v === '경기아트센터 소극장')).toBe(true);
+    });
+  });
+
+  it('사진 없는 후기 알림 배너·필터·카드/상세 바로 올리기 유도가 동작하고 업로드 후 배너가 사라진다', async () => {
+    const db = createEmptyTheaterDatabase();
+    db.reviews = [
+      parseTheaterReview({
+        id: 'photo-has-1',
+        title: '사진 있는 연극',
+        watchedDate: '2026-04-02',
+        personalCode: '1',
+        showTime: '19:30',
+        venue: '명동예술극장',
+        selectionReason: '극단 시범',
+        critique: { directionAndScript: '사진이 등록된 후기', acting: '', stagecraft: '' },
+        postscripts: [],
+        hashtags: [],
+        hideHashtagsOnCopy: false,
+        internalThemes: [],
+        photoFileIds: ['existing-photo-1'],
+        createdAt: '2026-04-02T10:00:00.000Z',
+        updatedAt: '2026-04-02T10:00:00.000Z',
+      }),
+      parseTheaterReview({
+        id: 'photo-missing-1',
+        title: '사진 없는 연극',
+        watchedDate: '2026-04-05',
+        personalCode: '2',
+        showTime: '19:30',
+        venue: '대학로극장 쿼드',
+        selectionReason: '극단 시범',
+        critique: { directionAndScript: '사진을 아직 못 올린 후기', acting: '', stagecraft: '' },
+        postscripts: [],
+        hashtags: [],
+        hideHashtagsOnCopy: false,
+        internalThemes: [],
+        photoFileIds: [],
+        createdAt: '2026-04-05T10:00:00.000Z',
+        updatedAt: '2026-04-05T10:00:00.000Z',
+      }),
+    ];
+
+    await useTheaterStore.getState().startLocalTestMode(db);
+    const fakeFile = new File(['dummy-webp'], 'ticket.webp', { type: 'image/webp' });
+    vi.spyOn(photoPicker, 'pickImageFilesFromBrowser').mockResolvedValue([fakeFile]);
+    vi.spyOn(imageProcessor, 'compressReviewPhoto').mockResolvedValue({
+      blob: new Blob(['compressed'], { type: 'image/webp' }),
+      mimeType: 'image/webp',
+      extension: 'webp',
+      width: 800,
+      height: 600,
+    });
+
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <ReviewsPage />
+      </MemoryRouter>,
+    );
+
+    // 1. 상단 알림 배너에 정확한 누락 편수(1편)가 표시된다
+    const banner = screen.getByRole('status');
+    expect(within(banner).getByText(/사진이 없는 관극 후기가/)).toBeInTheDocument();
+    expect(within(banner).getByText('1편')).toBeInTheDocument();
+
+    // 2. '사진 없는 후기만 보기' 클릭 시 사진이 있는 후기는 제외되고 사진 없는 카드만 남는다
+    await user.click(within(banner).getByRole('button', { name: '사진 없는 후기만 보기' }));
+    expect(screen.getByText('사진 없는 연극')).toBeInTheDocument();
+    expect(screen.queryByText('사진 있는 연극')).not.toBeInTheDocument();
+    expect(screen.getByText('사진 없음')).toBeInTheDocument();
+
+    // 3. 상세 시트에서도 사진 업로드 유도 박스가 노출된다
+    await user.click(screen.getByRole('button', { name: '상세 보기' }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('아직 등록된 관극 사진이 없습니다')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: '사진 바로 올리기' })).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: '닫기' }));
+
+    // 4. 카드의 '사진 바로 추가' 버튼으로 업로드하면 photoFileIds가 채워지고 알림 배너가 사라진다
+    await user.click(screen.getByRole('button', { name: '사진 없는 연극 사진 바로 추가' }));
+
+    await waitFor(() => {
+      const updated = useTheaterStore
+        .getState()
+        .db?.reviews.find((r) => r.id === 'photo-missing-1');
+      expect(updated?.photoFileIds?.length).toBe(1);
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      expect(screen.getByText('모든 관극 후기에 사진이 등록되었습니다!')).toBeInTheDocument();
     });
   });
 });

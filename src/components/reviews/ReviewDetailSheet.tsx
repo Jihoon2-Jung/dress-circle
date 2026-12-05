@@ -2,6 +2,8 @@ import {
   Check,
   ClipboardCopy,
   History,
+  ImagePlus,
+  Loader2,
   Lock,
   Pencil,
   Trash2,
@@ -27,6 +29,8 @@ interface ReviewDetailSheetProps {
   onSelectReview: (reviewId: string) => void;
   onEdit: (reviewId: string) => void;
   onRequestDelete: (review: TheaterReview) => void;
+  uploadingPhotos?: boolean;
+  onQuickAddPhotos?: (review: TheaterReview) => Promise<void> | void;
   onCopied?: (title: string) => void;
 }
 
@@ -49,6 +53,8 @@ export function ReviewDetailSheet({
   onSelectReview,
   onEdit,
   onRequestDelete,
+  uploadingPhotos = false,
+  onQuickAddPhotos,
   onCopied,
 }: ReviewDetailSheetProps) {
   const [lightboxFileId, setLightboxFileId] = useState<string | null>(null);
@@ -161,9 +167,9 @@ export function ReviewDetailSheet({
             </div>
           )}
 
-          {/* 사진 갤러리 */}
-          {review.photoFileIds && review.photoFileIds.length > 0 && (
-            <div className="flex flex-wrap gap-2">
+          {/* 사진 갤러리 또는 사진 업로드 유도 */}
+          {review.photoFileIds && review.photoFileIds.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-2">
               {review.photoFileIds.map((fid, idx) => (
                 <ReviewPhotoThumb
                   key={fid}
@@ -173,6 +179,55 @@ export function ReviewDetailSheet({
                   onClick={() => setLightboxFileId(fid)}
                 />
               ))}
+              {onQuickAddPhotos && (
+                <button
+                  type="button"
+                  disabled={uploadingPhotos}
+                  onClick={() => void onQuickAddPhotos(review)}
+                  className="flex h-20 w-20 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-subtle bg-elevated/50 text-secondary transition-colors hover:border-velvet/50 hover:bg-velvet/5 hover:text-velvet disabled:opacity-50"
+                  aria-label="사진 더 추가하기"
+                >
+                  {uploadingPhotos ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <ImagePlus className="h-4 w-4" />
+                  )}
+                  <span className="text-[11px] font-bold">
+                    {uploadingPhotos ? '업로드' : '사진 추가'}
+                  </span>
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-status-warn/50 bg-status-warn/5 px-4 py-3.5">
+              <div className="flex items-start gap-2.5">
+                <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-status-warn/15 text-status-warn">
+                  <ImagePlus className="h-4 w-4" />
+                </div>
+                <div className="space-y-0.5">
+                  <p className="text-xs font-bold text-primary">
+                    아직 등록된 관극 사진이 없습니다
+                  </p>
+                  <p className="text-[11px] text-secondary">
+                    티켓·커튼콜·극장 외관 사진을 올려 기록을 완성해 보세요. (1024px WebP 자동 압축)
+                  </p>
+                </div>
+              </div>
+              {onQuickAddPhotos && (
+                <button
+                  type="button"
+                  disabled={uploadingPhotos}
+                  onClick={() => void onQuickAddPhotos(review)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-velvet px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-velvet-hover disabled:opacity-50"
+                >
+                  {uploadingPhotos ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <ImagePlus className="h-3.5 w-3.5" />
+                  )}
+                  {uploadingPhotos ? '업로드 중...' : '사진 바로 올리기'}
+                </button>
+              )}
             </div>
           )}
 

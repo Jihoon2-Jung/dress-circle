@@ -17,6 +17,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { hasGoogleClientId } from '@/services/auth/googleAuth';
 import {
@@ -36,6 +37,7 @@ import { useTheaterStore } from '@/store/useTheaterStore';
 import { parseTheaterDatabase } from '@/types/validation';
 
 export function SettingsPage() {
+  const navigate = useNavigate();
   const db = useTheaterStore((s) => s.db);
   const embeddingIndex = useTheaterStore((s) => s.embeddingIndex);
   const storageMode = useTheaterStore((s) => s.storageMode);
@@ -58,6 +60,8 @@ export function SettingsPage() {
   const restoreBackup = useTheaterStore((s) => s.restoreBackup);
   const uploadPhotoBundle = useTheaterStore((s) => s.uploadPhotoBundle);
   const renameVenuesBulk = useTheaterStore((s) => s.renameVenuesBulk);
+  const resetSearchFilter = useTheaterStore((s) => s.resetSearchFilter);
+  const setSearchFilter = useTheaterStore((s) => s.setSearchFilter);
   const showToast = useTheaterStore((s) => s.showToast);
 
   const reviews = db?.reviews ?? [];
@@ -177,22 +181,27 @@ export function SettingsPage() {
     }
   };
 
-  // 중복 날짜+작품 및 사진 번들 대기 수 계산
+  // 중복 날짜+작품, 사진 미첨부 및 사진 번들 대기 수 계산
   const integrityReport = useMemo(() => {
     const groups = new Map<string, typeof reviews>();
     let pendingBundlePhotos = 0;
+    let missingPhotoCount = 0;
     for (const r of reviews) {
       const key = `${r.watchedDate}::${compactText(r.title)}`;
       const list = groups.get(key) ?? [];
       list.push(r);
       groups.set(key, list);
 
-      for (const fid of r.photoFileIds ?? []) {
-        if (fid.startsWith('bundle:')) pendingBundlePhotos += 1;
+      if (!r.photoFileIds || r.photoFileIds.length === 0) {
+        missingPhotoCount += 1;
+      } else {
+        for (const fid of r.photoFileIds) {
+          if (fid.startsWith('bundle:')) pendingBundlePhotos += 1;
+        }
       }
     }
     const duplicates = Array.from(groups.values()).filter((list) => list.length >= 2);
-    return { duplicates, pendingBundlePhotos };
+    return { duplicates, pendingBundlePhotos, missingPhotoCount };
   }, [reviews]);
 
   const handleExportJson = () => {
@@ -966,7 +975,7 @@ export function SettingsPage() {
           <h2 className="text-sm font-bold text-primary">중복 · 정합성 점검</h2>
         </div>
 
-        <div className="grid gap-3 text-xs sm:grid-cols-2">
+        <div className="grid gap-3 text-xs sm:grid-cols-3">
           <div className="rounded-xl border border-subtle bg-canvas/60 p-3.5">
             <div className="font-bold text-primary">동일 날짜 + 작품 중복 후보</div>
             {integrityReport.duplicates.length === 0 ? (
@@ -989,6 +998,36 @@ export function SettingsPage() {
                 ? '모든 관극 후기가 최신 벡터로 동기화되어 있습니다.'
                 : `${embeddingStats.staleOrMissingIds.length}편의 임베딩 생성이 대기 중입니다.`}
             </p>
+          </div>
+
+          <div className="flex flex-col justify-between gap-2 rounded-xl border border-subtle bg-canvas/60 p-3.5">
+            <div>
+              <div className="font-bold text-primary">사진 미첨부 관극 후기</div>
+              <p
+                className={`mt-1 tabular-nums ${
+                  integrityReport.missingPhotoCount === 0 ? 'text-status-ok' : 'text-status-warn'
+                }`}
+              >
+                {integrityReport.missingPhotoCount === 0
+                  ? '모든 관극 후기에 사진이 첨부되어 있습니다.'
+                  : `${integrityReport.missingPhotoCount}편의 후기에 아직 사진이 없습니다.`}
+              </p>
+            </div>
+            {integrityReport.missingPhotoCount > 0 && (
+              <div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetSearchFilter();
+                    setSearchFilter({ missingPhotosOnly: true });
+                    navigate('/');
+                  }}
+                  className="rounded-lg border border-status-warn/40 bg-status-warn/10 px-2.5 py-1 text-[11px] font-bold text-status-warn transition-colors hover:bg-status-warn hover:text-white"
+                >
+                  사진 없는 후기 모아보기
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </section>

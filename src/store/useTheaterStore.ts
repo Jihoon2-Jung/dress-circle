@@ -79,6 +79,7 @@ export interface SearchFilterState {
   theme: string; // 'all' | internalTheme
   recommendation: RecommendationFilter;
   rewatchOnly: boolean;
+  missingPhotosOnly: boolean;
   titleGroupKey: string | null;
   titleGroupLabel: string | null;
   sortBy: ReviewSortOrder;
@@ -137,6 +138,7 @@ export const DEFAULT_SEARCH_FILTER: SearchFilterState = {
   theme: 'all',
   recommendation: 'all',
   rewatchOnly: false,
+  missingPhotosOnly: false,
   titleGroupKey: null,
   titleGroupLabel: null,
   sortBy: 'date_desc',
@@ -244,6 +246,10 @@ interface TheaterStoreState {
   restoreBackup: (backupFileId: string) => Promise<void>;
 
   uploadReviewPhoto: (file: Blob, originalName?: string) => Promise<string>;
+  attachPhotosToReview: (
+    reviewId: string,
+    files: File[],
+  ) => Promise<{ addedCount: number; failedCount: number; updatedReview: TheaterReview }>;
   deleteReviewPhoto: (fileId: string) => Promise<void>;
   uploadPhotoBundle: (
     files: File[],
@@ -1076,6 +1082,73 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
       const { fileId } = await adapter.uploadPhoto(processed.blob, fileName);
       await registerUploadedPhotoBlob(fileId, processed.blob);
       return fileId;
+    },
+
+    attachPhotosToReview: async (reviewId, files) => {
+      const initialDb = get().db;
+      if (!initialDb) {
+        throw new Error('데이터베이스가 초기화되지 않았습니다.');
+      }
+      const targetBefore = initialDb.reviews.find((r) => r.id === reviewId);
+      if (!targetBefore) {
+        throw new Error('사진을 추가할 관극 후기를 찾을 수 없습니다.');
+      }
+      if (files.length === 0) {
+        return { addedCount: 0, failedCount: 0, updatedReview: targetBefore };
+      }
+
+      const uploadedIds: string[] = [];
+      let failedCount = 0;
+      let lastError: unknown = null;
+
+      for (const file of files) {
+        try {
+          const fid = await get().uploadReviewPhoto(file, file.name);
+          uploadedIds.push(fid);
+        } catch (err) {
+          failedCount += 1;
+          lastError = err;
+        }
+      }
+
+      if (uploadedIds.length === 0) {
+        throw lastError instanceof Error
+          ? lastError
+          : new Error('사진 업로드 중 오류가 발생했습니다.');
+      }
+
+      const latestDb = get().db;
+      if (!latestDb) {
+        throw new Error('데이터베이스가 초기화되지 않았습니다.');
+      }
+      const existing = latestDb.reviews.find((r) => r.id === reviewId);
+      if (!existing) {
+        throw new Error('사진을 추가할 관극 후기를 찾을 수 없습니다.');
+      }
+
+      const nowIso = new Date().toISOString();
+      const mergedPhotoIds = [...(existing.photoFileIds ?? []), ...uploadedIds];
+      const updated = parseTheaterReview({
+        ...existing,
+        photoFileIds: mergedPhotoIds,
+        updatedAt: nowIso,
+      });
+
+      const nextDb: TheaterDatabase = {
+        ...latestDb,
+        metadata: {
+          ...latestDb.metadata,
+          lastModifiedAt: nowIso,
+        },
+        reviews: latestDb.reviews.map((r) => (r.id === reviewId ? updated : r)),
+      };
+
+      await commitDbMutation(nextDb);
+      return {
+        addedCount: uploadedIds.length,
+        failedCount,
+        updatedReview: updated,
+      };
     },
 
     deleteReviewPhoto: async (fileId) => {

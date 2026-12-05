@@ -1,4 +1,4 @@
-import { Filter, PenSquare, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
+import { Camera, Filter, ImagePlus, PenSquare, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
@@ -14,6 +14,7 @@ import {
   matchesVenueFilter,
   normalizePlayTitleKey,
 } from '@/services/analytics/venueNormalizer';
+import { pickImageFilesFromBrowser } from '@/services/media/photoPicker';
 import {
   fetchEmbeddings,
   getDefaultWorkerUrlFromEnv,
@@ -40,6 +41,7 @@ export function ReviewsPage() {
   const setSearchFilter = useTheaterStore((s) => s.setSearchFilter);
   const resetSearchFilter = useTheaterStore((s) => s.resetSearchFilter);
   const deleteReview = useTheaterStore((s) => s.deleteReview);
+  const attachPhotosToReview = useTheaterStore((s) => s.attachPhotosToReview);
   const showToast = useTheaterStore((s) => s.showToast);
 
   const reviews = db?.reviews ?? [];
@@ -54,6 +56,8 @@ export function ReviewsPage() {
   const [deleteTarget, setDeleteTarget] = useState<TheaterReview | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [filtersExpanded, setFiltersExpanded] = useState(false);
+  const [photoNoticeDismissed, setPhotoNoticeDismissed] = useState(false);
+  const [uploadingPhotoReviewId, setUploadingPhotoReviewId] = useState<string | null>(null);
 
   const urlReviewParam = searchParams.get('review');
   useEffect(() => {
@@ -145,6 +149,11 @@ export function ReviewsPage() {
 
   const rewatchMap = useMemo(() => buildRewatchIndex(reviews), [reviews]);
 
+  const missingPhotoCount = useMemo(
+    () => reviews.filter((r) => !r.photoFileIds || r.photoFileIds.length === 0).length,
+    [reviews],
+  );
+
   const filterOptions = useMemo(() => {
     const years = Array.from(new Set(reviews.map((r) => r.watchedDate.slice(0, 4)))).sort((a, b) =>
       b.localeCompare(a),
@@ -177,6 +186,7 @@ export function ReviewsPage() {
     searchFilter.theme !== 'all' ||
     searchFilter.recommendation !== 'all' ||
     searchFilter.rewatchOnly ||
+    searchFilter.missingPhotosOnly ||
     Boolean(searchFilter.titleGroupKey);
 
   const filteredMatches = useMemo((): HybridSearchMatch[] => {
@@ -223,6 +233,9 @@ export function ReviewsPage() {
       if (searchFilter.rewatchOnly) {
         const info = rewatchMap.get(r.id);
         if (!info || info.totalCount < 2) return false;
+      }
+      if (searchFilter.missingPhotosOnly && r.photoFileIds && r.photoFileIds.length > 0) {
+        return false;
       }
       return true;
     });
@@ -277,6 +290,29 @@ export function ReviewsPage() {
       setDeleteTarget(null);
     } finally {
       setDeleting(false);
+    }
+  };
+
+  const handleQuickAddPhotos = async (review: TheaterReview) => {
+    if (uploadingPhotoReviewId) return;
+    const files = await pickImageFilesFromBrowser(true);
+    if (files.length === 0) return;
+
+    setUploadingPhotoReviewId(review.id);
+    try {
+      const res = await attachPhotosToReview(review.id, files);
+      const failNote = res.failedCount > 0 ? ` (${res.failedCount}장 실패)` : '';
+      showToast(
+        `‘${review.title}’에 사진 ${res.addedCount}장을 추가했습니다.${failNote}`,
+        res.failedCount > 0 ? 'warn' : 'ok',
+      );
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : '사진 업로드 중 오류가 발생했습니다.',
+        'danger',
+      );
+    } finally {
+      setUploadingPhotoReviewId(null);
     }
   };
 
@@ -353,10 +389,11 @@ export function ReviewsPage() {
           </div>
         </div>
 
-        {/* 활성 드릴다운 전용 필터 칩 (작품명 / 복합공연장 / 테마) */}
+        {/* 활성 드릴다운 전용 필터 칩 (작품명 / 복합공연장 / 테마 / 사진 없음) */}
         {(searchFilter.titleGroupKey ||
           searchFilter.venue.startsWith('complex:') ||
-          searchFilter.theme !== 'all') && (
+          searchFilter.theme !== 'all' ||
+          searchFilter.missingPhotosOnly) && (
           <div className="flex flex-wrap items-center gap-1.5">
             {searchFilter.titleGroupKey && (
               <button
@@ -388,12 +425,23 @@ export function ReviewsPage() {
                 <X className="h-3.5 w-3.5" />
               </button>
             )}
+            {searchFilter.missingPhotosOnly && (
+              <button
+                type="button"
+                onClick={() => setSearchFilter({ missingPhotosOnly: false })}
+                className="inline-flex items-center gap-1 rounded-full border border-status-warn/40 bg-status-warn/15 px-3 py-1 text-xs font-bold text-status-warn hover:bg-status-warn/25"
+              >
+                <Camera className="h-3.5 w-3.5" />
+                <span>사진 없는 후기만 ({missingPhotoCount})</span>
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
         )}
 
         {/* 상세 필터 바 */}
         {(filtersExpanded || hasActiveFilters) && (
-          <div className="grid gap-2.5 rounded-2xl border border-subtle bg-surface p-3.5 shadow-card sm:grid-cols-2 lg:grid-cols-5">
+          <div className="grid gap-2.5 rounded-2xl border border-subtle bg-surface p-3.5 shadow-card sm:grid-cols-2 lg:grid-cols-3">
             <select
               aria-label="공연장 필터"
               value={searchFilter.venue}
@@ -463,9 +511,82 @@ export function ReviewsPage() {
                 className="h-4 w-4 accent-velvet"
               />
             </label>
+
+            <label className="flex cursor-pointer items-center justify-between rounded-xl border border-subtle bg-elevated/60 px-3 py-2 text-xs font-semibold text-primary">
+              <span>사진 없는 후기만</span>
+              <input
+                type="checkbox"
+                checked={searchFilter.missingPhotosOnly}
+                onChange={(e) => setSearchFilter({ missingPhotosOnly: e.target.checked })}
+                className="h-4 w-4 accent-velvet"
+              />
+            </label>
           </div>
         )}
       </section>
+
+      {/* 사진 미첨부 후기 알림 배너 */}
+      {missingPhotoCount > 0 && (!photoNoticeDismissed || searchFilter.missingPhotosOnly) && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-status-warn/35 bg-status-warn/10 px-4 py-3"
+        >
+          <div className="flex items-start gap-2.5">
+            <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-status-warn/20 text-status-warn">
+              <ImagePlus className="h-4 w-4" />
+            </div>
+            <div className="space-y-0.5">
+              <p className="text-xs font-bold text-primary">
+                {searchFilter.missingPhotosOnly ? (
+                  <>
+                    사진이 없는 관극 후기{' '}
+                    <span className="tabular-nums text-status-warn">{missingPhotoCount}편</span>만
+                    모아보고 있습니다.
+                  </>
+                ) : (
+                  <>
+                    사진이 없는 관극 후기가{' '}
+                    <span className="tabular-nums text-status-warn">{missingPhotoCount}편</span>{' '}
+                    있습니다.
+                  </>
+                )}
+              </p>
+              <p className="text-[11px] text-secondary">
+                {searchFilter.missingPhotosOnly
+                  ? '각 카드 오른쪽의 ‘사진 추가’ 버튼을 눌러 티켓·커튼콜 사진을 바로 등록해 보세요.'
+                  : '티켓·커튼콜 사진을 카드에서 바로 올려 관극 기록을 완성해 보세요.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() =>
+                setSearchFilter({ missingPhotosOnly: !searchFilter.missingPhotosOnly })
+              }
+              className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-colors ${
+                searchFilter.missingPhotosOnly
+                  ? 'border border-subtle bg-surface text-primary hover:bg-elevated'
+                  : 'bg-velvet text-white hover:bg-velvet-hover'
+              }`}
+            >
+              {searchFilter.missingPhotosOnly ? '전체 후기 보기' : '사진 없는 후기만 보기'}
+            </button>
+
+            {!searchFilter.missingPhotosOnly && (
+              <button
+                type="button"
+                onClick={() => setPhotoNoticeDismissed(true)}
+                aria-label="사진 미첨부 알림 닫기"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-xl text-secondary transition-colors hover:bg-surface/60 hover:text-primary"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* 결과 요약 헤더 */}
       <div className="flex items-center justify-between px-1 text-xs text-secondary">
@@ -484,12 +605,16 @@ export function ReviewsPage() {
           <p className="text-sm font-bold text-primary">
             {reviews.length === 0
               ? '아직 기록된 관극 후기가 없습니다'
-              : '조건에 일치하는 관극 후기가 없습니다'}
+              : searchFilter.missingPhotosOnly && missingPhotoCount === 0
+                ? '모든 관극 후기에 사진이 등록되었습니다!'
+                : '조건에 일치하는 관극 후기가 없습니다'}
           </p>
           <p className="mt-1 text-xs text-secondary">
             {reviews.length === 0
               ? '첫 관극 기록을 9단 포맷으로 작성하거나 설정에서 theater_db.json을 가져오세요.'
-              : '검색어나 필터 조건을 완화해 다시 찾아보세요.'}
+              : searchFilter.missingPhotosOnly && missingPhotoCount === 0
+                ? '사진 미첨부 후기가 모두 정리되었습니다. 전체 후기 목록으로 돌아가세요.'
+                : '검색어나 필터 조건을 완화해 다시 찾아보세요.'}
           </p>
           <div className="mt-4 flex gap-2">
             {reviews.length === 0 ? (
@@ -506,7 +631,9 @@ export function ReviewsPage() {
                 onClick={resetSearchFilter}
                 className="rounded-xl border border-subtle bg-elevated px-4 py-2 text-xs font-bold text-primary"
               >
-                필터 초기화
+                {searchFilter.missingPhotosOnly && missingPhotoCount === 0
+                  ? '전체 후기 보기'
+                  : '필터 초기화'}
               </button>
             )}
           </div>
@@ -521,7 +648,9 @@ export function ReviewsPage() {
               maskPersonalCode={maskPersonalCode}
               matchReasons={match.reasons}
               snippet={match.snippet}
+              uploadingPhotos={uploadingPhotoReviewId === match.review.id}
               onOpenDetail={(id) => setSelectedReviewId(id)}
+              onQuickAddPhotos={handleQuickAddPhotos}
               onCopied={(title) =>
                 showToast(`‘${title}’ 인스타 포맷을 클립보드에 복사했습니다.`, 'ok')
               }
@@ -543,6 +672,10 @@ export function ReviewsPage() {
           navigate(`/compose?edit=${encodeURIComponent(id)}`);
         }}
         onRequestDelete={(rev) => setDeleteTarget(rev)}
+        uploadingPhotos={
+          selectedReview ? uploadingPhotoReviewId === selectedReview.id : false
+        }
+        onQuickAddPhotos={handleQuickAddPhotos}
         onCopied={(title) =>
           showToast(`‘${title}’ 인스타 포맷을 클립보드에 복사했습니다.`, 'ok')
         }

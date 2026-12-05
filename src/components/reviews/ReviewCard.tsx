@@ -1,4 +1,14 @@
-import { Check, ClipboardCopy, Lock, MapPin, Sparkles, UserCheck } from 'lucide-react';
+import {
+  Camera,
+  Check,
+  ClipboardCopy,
+  ImagePlus,
+  Loader2,
+  Lock,
+  MapPin,
+  Sparkles,
+  UserCheck,
+} from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { ReviewPhotoThumb } from '@/components/common/PhotoLightbox';
 import { copyTextToClipboard } from '@/services/formatter/clipboard';
@@ -15,7 +25,9 @@ interface ReviewCardProps {
   maskPersonalCode: boolean;
   matchReasons?: string[];
   snippet?: SearchSnippet | null;
+  uploadingPhotos?: boolean;
   onOpenDetail: (reviewId: string) => void;
+  onQuickAddPhotos?: (review: TheaterReview) => Promise<void> | void;
   onCopied?: (title: string) => void;
 }
 
@@ -42,10 +54,13 @@ export function ReviewCard({
   maskPersonalCode,
   matchReasons = [],
   snippet = null,
+  uploadingPhotos = false,
   onOpenDetail,
+  onQuickAddPhotos,
   onCopied,
 }: ReviewCardProps) {
   const [copied, setCopied] = useState(false);
+  const hasNoPhotos = !review.photoFileIds || review.photoFileIds.length === 0;
 
   const previewBody =
     review.critique.directionAndScript ||
@@ -99,6 +114,16 @@ export function ReviewCard({
                 추천
               </span>
             )}
+
+            {hasNoPhotos && (
+              <span
+                className="inline-flex items-center gap-1 rounded-full bg-status-warn/15 px-2 py-0.5 text-[11px] font-semibold text-status-warn"
+                title="아직 등록된 관극 사진이 없습니다"
+              >
+                <Camera className="h-3 w-3" />
+                사진 없음
+              </span>
+            )}
           </div>
 
           {/* 2행: 관람일(코드) 시각 · 공연장 · 선택 이유 */}
@@ -123,13 +148,37 @@ export function ReviewCard({
           </div>
         </div>
 
-        {review.photoFileIds && review.photoFileIds.length > 0 && (
+        {!hasNoPhotos && review.photoFileIds ? (
           <ReviewPhotoThumb
             fileId={review.photoFileIds[0]}
             alt={`${review.title} 사진`}
             sizeClass="h-14 w-14 sm:h-16 sm:w-16"
             onClick={() => onOpenDetail(review.id)}
           />
+        ) : (
+          <button
+            type="button"
+            disabled={uploadingPhotos}
+            onClick={() => {
+              if (onQuickAddPhotos) {
+                void onQuickAddPhotos(review);
+              } else {
+                onOpenDetail(review.id);
+              }
+            }}
+            aria-label={`${review.title} 사진 바로 추가`}
+            title="티켓·커튼콜 사진 바로 올리기"
+            className="flex h-14 w-14 shrink-0 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-status-warn/60 bg-status-warn/5 text-status-warn transition-colors hover:border-velvet hover:bg-velvet/10 hover:text-velvet disabled:opacity-50 sm:h-16 sm:w-16"
+          >
+            {uploadingPhotos ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <ImagePlus className="h-4 w-4" />
+            )}
+            <span className="text-[10px] font-bold leading-none">
+              {uploadingPhotos ? '업로드' : '사진 추가'}
+            </span>
+          </button>
         )}
       </div>
 

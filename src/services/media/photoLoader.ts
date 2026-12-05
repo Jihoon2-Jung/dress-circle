@@ -54,6 +54,9 @@ function setMemoryObjectUrl(fileId: string, blob: Blob): string {
   if (existing && typeof URL.revokeObjectURL === 'function') {
     URL.revokeObjectURL(existing);
   }
+  if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+    return '';
+  }
   const url = URL.createObjectURL(blob);
   memoryObjectUrls.set(fileId, url);
   return url;

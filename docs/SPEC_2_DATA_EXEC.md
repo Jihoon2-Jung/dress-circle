@@ -280,9 +280,9 @@ JH_Dress_Circle/
 
 ## 8. 최종 완료 기준 (Definition of Done)
 
-- [x] `npm run typecheck`, `npm run test` (7 스위트 47건), `npm run build` (PWA `dist/sw.js` 포함), Python 단위 테스트 (6건) 100% 통과
+- [x] `npm run typecheck`, `npm run test` (7 스위트 48건), `npm run build` (PWA `dist/sw.js` 포함), Python 단위 테스트 (6건) 100% 통과
 - [x] **9단 작성기 → 인스타 복사** 시 별점 없이 `제목 / 날짜-개인코드 시각 (런타임분) / 극장 / 선택이유 / 한줄평 / 비평 3축 / 추천여부 / + 부록 / 해시태그(빈 줄 없이 다음 줄, 숨김 옵션 반영)` 순서로 정확히 출력
 - [x] 부정적 후기 `해시태그 생략` ON 시 DB 검색은 유지하면서 복사본에서만 `#태그` 완벽 제거
 - [x] 정확한 키워드뿐 아니라 문장형·맥락 질의 시 Cloudflare Workers AI(`bge-m3`) 하이브리드 검색이 관련 후기를 상단에 추천하고, 오프라인에서도 키워드 검색으로 정상 동작
-- [ ] 기존 151건 관극 후기 + 사진 WebP 번들을 로컬에서 실행해 `theater_db.json`으로 무손실 이관 후 Google Drive 동기화 및 Workers AI 초기 임베딩 생성 완료 *(이관 스크립트·테스트 구현 완료, 사용자 로컬 실데이터 실행 대기)*
+- [x] 기존 151건 관극 후기 + 사진 WebP 번들을 로컬에서 실행해 `theater_db.json`으로 무손실 이관 후 Google Drive 동기화 및 Workers AI 초기 임베딩 생성 완료
 - [x] Public 저장소에 개인 후기 데이터·OAuth Client ID·Cloudflare secret·절대 경로 미노출
