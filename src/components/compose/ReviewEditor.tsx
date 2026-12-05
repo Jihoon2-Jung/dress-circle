@@ -132,6 +132,7 @@ export function ReviewEditor({
   };
 
   const handlePickPhotos = async () => {
+    if (uploadingPhoto) return;
     const files = await pickImageFilesFromBrowser(true);
     if (files.length === 0) return;
     setUploadingPhoto(true);

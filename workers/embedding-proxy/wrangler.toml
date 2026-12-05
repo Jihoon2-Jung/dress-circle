@@ -7,6 +7,6 @@ binding = "AI"
 
 [vars]
 # 콤마(,)로 여러 출처 지정 가능. 배포 시 --var 또는 Cloudflare Dashboard에서 본인 GitHub Pages 출처를 설정하세요.
-ALLOWED_ORIGINS = "https://your-username.github.io,http://localhost:*,http://127.0.0.1:*"
+ALLOWED_ORIGINS = "https://your-username.github.io,http://localhost:*,http://127.0.0.1:*,capacitor://localhost,https://localhost"
 MAX_BATCH_SIZE = "20"
 MAX_TEXT_CHARS = "8000"

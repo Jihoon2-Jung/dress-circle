@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import { create } from 'zustand';
 import type {
   RecommendationStatus,
@@ -14,12 +15,15 @@ import {
   parseTheaterReview,
 } from '@/types/validation';
 import {
+  getAuthUserEmail,
   invalidateAuthToken,
+  isNativeAuth,
   isTokenValid,
   requestGoogleSignIn,
   restoreAuthSession,
   signOutGoogle,
 } from '@/services/auth/googleAuth';
+import { syncStatusBar } from '@/services/native/nativeBridge';
 import {
   computeEmbeddingSyncStatus,
   getDefaultWorkerUrlFromEnv,
@@ -183,9 +187,16 @@ function applyThemeToDom(theme: ThemeMode): void {
   if (meta) {
     meta.setAttribute('content', theme === 'dark' ? '#101013' : '#6B1D2F');
   }
+  void syncStatusBar(theme);
 }
 
 function detectDeviceLabel(): string {
+  if (Capacitor.isNativePlatform()) {
+    const platform = Capacitor.getPlatform();
+    if (platform === 'ios') return 'iOS App';
+    if (platform === 'android') return 'Android App';
+    return 'Mobile App';
+  }
   if (typeof navigator === 'undefined') return 'Web Browser';
   const ua = navigator.userAgent || '';
   if (/iPhone/i.test(ua)) return 'iPhone Safari';
@@ -227,6 +238,8 @@ interface TheaterStoreState {
   syncError: string | null;
   conflictInfo: ConflictInfo | null;
   googleConnected: boolean;
+  authUserEmail: string | null;
+  authRestoring: boolean;
   authRevision: number;
   theme: ThemeMode;
   maskPersonalCode: boolean;
@@ -243,6 +256,7 @@ interface TheaterStoreState {
 
   pullFromRemote: (options?: { silent?: boolean; force?: boolean }) => Promise<boolean>;
   flushPendingChanges: (options?: { forceOverwrite?: boolean }) => Promise<boolean>;
+  syncOnForegroundResume: (options?: { force?: boolean }) => Promise<void>;
 
   addReview: (input: ReviewInput) => Promise<TheaterReview>;
   updateReview: (reviewId: string, input: ReviewInput) => Promise<TheaterReview>;
@@ -288,6 +302,9 @@ interface TheaterStoreState {
 }
 
 export const useTheaterStore = create<TheaterStoreState>((set, get) => {
+  let lastRemoteSyncCheckAt = 0;
+  const RESUME_SYNC_THROTTLE_MS = 30_000;
+
   const persistLocalSnapshot = async () => {
     const state = get();
     await saveCachedState({
@@ -298,7 +315,24 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
       embeddingsFileId: state.embeddingsFileId,
       hasUnsyncedEmbeddings: state.hasUnsyncedEmbeddings,
       storageMode: state.storageMode,
+      authUserEmail: state.authUserEmail,
     });
+  };
+
+  const syncNativeAuthStateIfNeeded = () => {
+    if (!isNativeAuth()) return;
+    const cur = get();
+    if (cur.storageMode !== 'google_drive') return;
+    const nextEmail = getAuthUserEmail() ?? cur.authUserEmail;
+    if (!cur.googleConnected || cur.authRestoring || nextEmail !== cur.authUserEmail) {
+      set((s) => ({
+        googleConnected: true,
+        authRestoring: false,
+        authUserEmail: nextEmail,
+        authRevision: s.googleConnected ? s.authRevision : s.authRevision + 1,
+      }));
+      void persistLocalSnapshot();
+    }
   };
 
   const getEffectiveWorkerUrl = (): string | null => {
@@ -308,7 +342,7 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
   const pushEmbeddingsIfPossible = async () => {
     const state = get();
     if (!state.hasUnsyncedEmbeddings) return;
-    if (state.storageMode === 'google_drive' && !isTokenValid()) return;
+    if (state.storageMode === 'google_drive' && !isNativeAuth() && !isTokenValid()) return;
     const adapter = getAdapter(state.storageMode);
     try {
       const saved = await syncEngine.saveEmbeddingsWithMutex(
@@ -320,6 +354,7 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
         embeddingsFileId: saved.fileId,
         hasUnsyncedEmbeddings: false,
       });
+      syncNativeAuthStateIfNeeded();
       await persistLocalSnapshot();
     } catch (err) {
       if (err instanceof AuthRequiredError) {
@@ -399,6 +434,8 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
     syncError: null,
     conflictInfo: null,
     googleConnected: false,
+    authUserEmail: null,
+    authRestoring: false,
     authRevision: 0,
     theme: readInitialTheme(),
     maskPersonalCode: readInitialMaskCode(),
@@ -435,10 +472,84 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
       const mode: StorageMode = cached?.storageMode ?? 'local_test';
       const dirty = Boolean(cached?.hasUnsyncedChanges);
 
+      if (isNativeAuth()) {
+        const alreadyValid = isTokenValid();
+        const willRestoreInBackground = Boolean(
+          parsedDb && mode === 'google_drive' && !alreadyValid,
+        );
+
+        set({
+          isHydrated: true,
+          db: parsedDb,
+          embeddingIndex: parsedEmbeddings,
+          storageMode: mode,
+          fileId: cached?.fileId ?? null,
+          embeddingsFileId: cached?.embeddingsFileId ?? null,
+          lastSyncedModifiedTime: cached?.lastSyncedModifiedTime ?? null,
+          hasUnsyncedChanges: dirty,
+          hasUnsyncedEmbeddings: Boolean(cached?.hasUnsyncedEmbeddings),
+          authUserEmail: cached?.authUserEmail ?? getAuthUserEmail(),
+          googleConnected: mode === 'google_drive' && alreadyValid,
+          authRestoring: willRestoreInBackground,
+          syncStatus: !parsedDb ? 'idle' : dirty ? 'offline_dirty' : 'synced',
+        });
+
+        if (willRestoreInBackground) {
+          void (async () => {
+            try {
+              const restored = await restoreAuthSession();
+              if (get().storageMode !== 'google_drive' || !get().db) {
+                set({ authRestoring: false });
+                return;
+              }
+              if (restored) {
+                set((s) => ({
+                  googleConnected: true,
+                  authRestoring: false,
+                  authUserEmail: restored.email ?? getAuthUserEmail() ?? s.authUserEmail,
+                  authRevision: s.authRevision + 1,
+                  syncError: null,
+                }));
+                await persistLocalSnapshot();
+                if (get().hasUnsyncedChanges) {
+                  await get().flushPendingChanges();
+                } else {
+                  await get().pullFromRemote({ silent: true });
+                }
+                if (get().hasUnsyncedEmbeddings) {
+                  await pushEmbeddingsIfPossible();
+                }
+              } else {
+                const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+                set((s) => ({
+                  authRestoring: false,
+                  syncStatus: !isOffline && s.hasUnsyncedChanges ? 'auth_required' : s.syncStatus,
+                }));
+              }
+            } catch {
+              // NETWORK_ERROR 등 일시 네트워크 오류: iOS navigator.onLine 오보고와 무관하게 오프라인 세션·캐시 보존
+              set({ authRestoring: false });
+            }
+          })();
+        } else if (parsedDb && mode === 'google_drive' && alreadyValid) {
+          if (dirty) {
+            void get().flushPendingChanges();
+          } else {
+            void get().pullFromRemote({ silent: true });
+          }
+          if (get().hasUnsyncedEmbeddings) {
+            void pushEmbeddingsIfPossible();
+          }
+        }
+        return;
+      }
+
       let hasValidGoogleToken = isTokenValid();
+      let restoredEmail: string | null = cached?.authUserEmail ?? getAuthUserEmail();
       if (mode === 'google_drive' && !hasValidGoogleToken) {
         const restored = await restoreAuthSession().catch(() => null);
         hasValidGoogleToken = Boolean(restored);
+        if (restored?.email) restoredEmail = restored.email;
       }
 
       set({
@@ -451,7 +562,9 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
         lastSyncedModifiedTime: cached?.lastSyncedModifiedTime ?? null,
         hasUnsyncedChanges: dirty,
         hasUnsyncedEmbeddings: Boolean(cached?.hasUnsyncedEmbeddings),
+        authUserEmail: restoredEmail,
         googleConnected: mode === 'google_drive' && hasValidGoogleToken,
+        authRestoring: false,
         syncStatus: !parsedDb
           ? 'idle'
           : dirty
@@ -474,10 +587,12 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
       const prevMode = get().storageMode;
       const prevLocalDb = get().db;
 
-      await requestGoogleSignIn('consent');
+      const authResult = await requestGoogleSignIn('consent');
       set((s) => ({
         storageMode: 'google_drive',
         googleConnected: true,
+        authRestoring: false,
+        authUserEmail: authResult.email ?? getAuthUserEmail() ?? s.authUserEmail,
         authRevision: s.authRevision + 1,
         syncStatus: 'syncing',
         syncError: null,
@@ -526,6 +641,7 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
             syncError: null,
             conflictInfo: null,
           });
+          lastRemoteSyncCheckAt = Date.now();
           await saveCachedEmbeddings(loadedIndex);
           await persistLocalSnapshot();
           get().showToast(`Google Drive에서 ${loaded.data.reviews.length}건의 관극 기록을 불러왔습니다.`, 'ok');
@@ -548,6 +664,7 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
           syncError: null,
           conflictInfo: null,
         });
+        lastRemoteSyncCheckAt = Date.now();
         await persistLocalSnapshot();
         get().showToast('Google Drive(JH_Dress_Circle) 저장소를 생성하고 연결했습니다.', 'ok');
       } catch (err) {
@@ -561,12 +678,15 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
     },
 
     reauthenticateGoogle: async () => {
-      await requestGoogleSignIn('');
+      const authResult = await requestGoogleSignIn('');
       set((s) => ({
         googleConnected: true,
+        authRestoring: false,
+        authUserEmail: authResult.email ?? getAuthUserEmail() ?? s.authUserEmail,
         authRevision: s.authRevision + 1,
         syncError: null,
       }));
+      await persistLocalSnapshot();
       if (get().hasUnsyncedChanges) {
         await get().flushPendingChanges();
       } else {
@@ -598,6 +718,7 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
         syncError: null,
         conflictInfo: null,
         googleConnected: false,
+        authRestoring: false,
       });
       await persistLocalSnapshot();
       get().showToast('로컬 테스트 모드로 시작했습니다.', 'info');
@@ -623,6 +744,7 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
         clearAllComposeDrafts(),
       ]);
       mutationRevision += 1;
+      lastRemoteSyncCheckAt = 0;
       set({
         db: null,
         embeddingIndex: createEmptyEmbeddingIndex(),
@@ -636,6 +758,8 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
         syncError: null,
         conflictInfo: null,
         googleConnected: false,
+        authUserEmail: null,
+        authRestoring: false,
         searchFilter: { ...DEFAULT_SEARCH_FILTER },
       });
     },
@@ -647,7 +771,7 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
       if (state.hasUnsyncedChanges && !options.force) {
         return false;
       }
-      if (state.storageMode === 'google_drive' && !isTokenValid()) {
+      if (state.storageMode === 'google_drive' && !isNativeAuth() && !isTokenValid()) {
         set({ syncStatus: 'auth_required' });
         return false;
       }
@@ -664,6 +788,8 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
           const found = await adapter.findDbFile();
           if (!found) {
             set({ syncStatus: 'synced' });
+            lastRemoteSyncCheckAt = Date.now();
+            syncNativeAuthStateIfNeeded();
             return false;
           }
           targetFileId = found.fileId;
@@ -672,6 +798,8 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
         const remoteMod = await adapter.getFileModifiedTime(targetFileId);
         if (!options.force && remoteMod && remoteMod === state.lastSyncedModifiedTime) {
           set({ syncStatus: 'synced', syncError: null });
+          lastRemoteSyncCheckAt = Date.now();
+          syncNativeAuthStateIfNeeded();
           return false;
         }
 
@@ -707,6 +835,8 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
           syncError: null,
           conflictInfo: null,
         });
+        lastRemoteSyncCheckAt = Date.now();
+        syncNativeAuthStateIfNeeded();
         await persistLocalSnapshot();
         if (!options.silent) {
           get().showToast('최신 관극 데이터를 동기화했습니다.', 'ok');
@@ -730,7 +860,7 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
     flushPendingChanges: async (options = {}) => {
       const initialState = get();
       if (!initialState.db) return false;
-      if (initialState.storageMode === 'google_drive' && !isTokenValid()) {
+      if (initialState.storageMode === 'google_drive' && !isNativeAuth() && !isTokenValid()) {
         set({
           syncStatus: 'auth_required',
           syncError: '구글 인증이 만료되어 로컬에 임시 저장되었습니다. 재인증 후 자동 반영됩니다.',
@@ -761,6 +891,10 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
             data: latest.db,
             expectedModifiedTime: latest.lastSyncedModifiedTime,
             forceOverwrite: options.forceOverwrite,
+            onSaved: (saved) => {
+              if (get().storageMode !== 'google_drive' || !get().db) return;
+              set({ fileId: saved.fileId, lastSyncedModifiedTime: saved.modifiedTime });
+            },
           };
         });
 
@@ -774,6 +908,8 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
           syncError: null,
           conflictInfo: null,
         }));
+        lastRemoteSyncCheckAt = Date.now();
+        syncNativeAuthStateIfNeeded();
         await persistLocalSnapshot();
 
         if (hasNewerMutation) {
@@ -809,6 +945,26 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
         const message = err instanceof Error ? err.message : '클라우드 저장에 실패했습니다.';
         set({ syncStatus: 'offline_dirty', syncError: message });
         return false;
+      }
+    },
+
+    syncOnForegroundResume: async (options = {}) => {
+      const state = get();
+      if (state.storageMode !== 'google_drive' || !state.db) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      if (state.hasUnsyncedChanges) {
+        await get().flushPendingChanges();
+        if (get().hasUnsyncedEmbeddings) {
+          await pushEmbeddingsIfPossible();
+        }
+        return;
+      }
+      const now = Date.now();
+      const bypassThrottle = Boolean(options.force) || (isNativeAuth() && !state.googleConnected);
+      if (!bypassThrottle && now - lastRemoteSyncCheckAt < RESUME_SYNC_THROTTLE_MS) return;
+      await get().pullFromRemote({ silent: true });
+      if (get().hasUnsyncedEmbeddings) {
+        await pushEmbeddingsIfPossible();
       }
     },
 
@@ -1085,7 +1241,14 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
 
     listBackups: async () => {
       const adapter = getAdapter(get().storageMode);
-      return adapter.listBackups();
+      try {
+        return await adapter.listBackups();
+      } catch (err) {
+        if (err instanceof AuthRequiredError) {
+          set({ syncStatus: 'auth_required', syncError: err.message });
+        }
+        throw err;
+      }
     },
 
     createManualBackup: async () => {
@@ -1095,32 +1258,48 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
       }
       const adapter = getAdapter(state.storageMode);
       const fileName = `theater_db_manual_${formatBackupDateTimeStamp(new Date())}.json`;
-      const snapshot = await syncEngine.enqueue(() => adapter.createBackup(state.db!, fileName));
-      get().showToast(`수동 백업(${snapshot.name})을 저장했습니다.`, 'ok');
-      return snapshot;
+      try {
+        const snapshot = await syncEngine.enqueue(() => adapter.createBackup(state.db!, fileName));
+        get().showToast(`수동 백업(${snapshot.name})을 저장했습니다.`, 'ok');
+        return snapshot;
+      } catch (err) {
+        if (err instanceof AuthRequiredError) {
+          set({ syncStatus: 'auth_required', syncError: err.message });
+        }
+        throw err;
+      }
     },
 
     restoreBackup: async (backupFileId) => {
       const state = get();
       const adapter = getAdapter(state.storageMode);
-      const result = await syncEngine.restoreBackupSafely(adapter, {
-        currentData: state.db,
-        backupFileId,
-        fileId: state.fileId,
-        expectedModifiedTime: state.lastSyncedModifiedTime,
-      });
-      mutationRevision += 1;
-      set({
-        db: result.savedData,
-        fileId: result.fileId,
-        lastSyncedModifiedTime: result.modifiedTime,
-        hasUnsyncedChanges: false,
-        syncStatus: 'synced',
-        syncError: null,
-        conflictInfo: null,
-      });
-      await persistLocalSnapshot();
-      get().showToast('백업 스냅샷을 안전하게 복원했습니다. (이전 데이터는 pre_restore 백업에 보존)', 'ok');
+      try {
+        const result = await syncEngine.restoreBackupSafely(adapter, {
+          currentData: state.db,
+          backupFileId,
+          fileId: state.fileId,
+          expectedModifiedTime: state.lastSyncedModifiedTime,
+        });
+        mutationRevision += 1;
+        set({
+          db: result.savedData,
+          fileId: result.fileId,
+          lastSyncedModifiedTime: result.modifiedTime,
+          hasUnsyncedChanges: false,
+          syncStatus: 'synced',
+          syncError: null,
+          conflictInfo: null,
+        });
+        lastRemoteSyncCheckAt = Date.now();
+        syncNativeAuthStateIfNeeded();
+        await persistLocalSnapshot();
+        get().showToast('백업 스냅샷을 안전하게 복원했습니다. (이전 데이터는 pre_restore 백업에 보존)', 'ok');
+      } catch (err) {
+        if (err instanceof AuthRequiredError) {
+          set({ syncStatus: 'auth_required', syncError: err.message });
+        }
+        throw err;
+      }
     },
 
     uploadReviewPhoto: async (file, originalName) => {
@@ -1131,9 +1310,16 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
         .slice(0, 40);
       const fileName = `${safeBase || 'photo'}_${Date.now()}.${processed.extension}`;
       const adapter = getAdapter(get().storageMode);
-      const { fileId } = await adapter.uploadPhoto(processed.blob, fileName);
-      await registerUploadedPhotoBlob(fileId, processed.blob);
-      return fileId;
+      try {
+        const { fileId } = await adapter.uploadPhoto(processed.blob, fileName);
+        await registerUploadedPhotoBlob(fileId, processed.blob);
+        return fileId;
+      } catch (err) {
+        if (err instanceof AuthRequiredError) {
+          set({ syncStatus: 'auth_required', syncError: err.message });
+        }
+        throw err;
+      }
     },
 
     attachPhotosToReview: async (reviewId, files) => {
@@ -1160,6 +1346,10 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
         } catch (err) {
           failedCount += 1;
           lastError = err;
+          if (err instanceof AuthRequiredError) {
+            set({ syncStatus: 'auth_required', syncError: err.message });
+            break;
+          }
         }
       }
 
@@ -1207,7 +1397,14 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
       if (!fileId || fileId.startsWith('bundle:')) return;
       const adapter = getAdapter(get().storageMode);
       await evictPhotoFromCache(fileId);
-      await adapter.deletePhoto(fileId);
+      try {
+        await adapter.deletePhoto(fileId);
+      } catch (err) {
+        if (err instanceof AuthRequiredError) {
+          set({ syncStatus: 'auth_required', syncError: err.message });
+        }
+        throw err;
+      }
     },
 
     uploadPhotoBundle: async (files) => {
@@ -1253,6 +1450,7 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
       const uploadedMap = new Map<string, string>();
       const failedFiles: string[] = [];
       let lastUploadError: unknown = null;
+      let authAborted = false;
       const adapter = getAdapter(state.storageMode);
 
       try {
@@ -1260,6 +1458,7 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
         let completed = 0;
 
         for (let i = 0; i < toUpload.length; i += CONCURRENCY) {
+          if (authAborted) break;
           const chunk = toUpload.slice(i, i + CONCURRENCY);
           await Promise.all(
             chunk.map(async ({ markerName, file }) => {
@@ -1270,6 +1469,10 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
               } catch (err) {
                 failedFiles.push(markerName);
                 lastUploadError = err;
+                if (err instanceof AuthRequiredError) {
+                  authAborted = true;
+                  set({ syncStatus: 'auth_required', syncError: err.message });
+                }
               } finally {
                 completed += 1;
                 set({

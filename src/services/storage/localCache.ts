@@ -15,6 +15,7 @@ export interface CachedAppState {
   embeddingsFileId: string | null;
   hasUnsyncedEmbeddings: boolean;
   storageMode: StorageMode;
+  authUserEmail?: string | null;
   updatedAt: string;
 }
 

@@ -3,7 +3,9 @@
 > **연관 작업지시서:**
 > - **1부 (아키텍처 & UI/UX):** [SPEC_1_UI_ARCH.md](./SPEC_1_UI_ARCH.md)
 > - **2부 (데이터·포맷터·검색·Workers AI·이관·마일스톤):** [SPEC_2_DATA_EXEC.md](./SPEC_2_DATA_EXEC.md)
-> - **현재 상태:** **M1~M4 앱 전체 · M5 이관 완료 · M6 GitHub Pages 배포 완료 + UX/통계 고도화 · 사진 미첨부 업로드 유도 · 웹앱 전수 감사 안정화 패치 15건 및 웹 GIS 1시간 단기 토큰 캐시 반영** (`npm run typecheck` 0오류, Vitest 8스위트 59건 + Python unittest 7건 = 총 66건 통과, `npm run build` PWA 번들 검증 완료)
+> - **모바일 마스터 계획 (iOS 중심):** [MOBILE_IMPLEMENTATION_PLAN.md](./MOBILE_IMPLEMENTATION_PLAN.md)
+> - **iOS 개발 작업지시서:** [SPEC_MOBILE_IOS.md](./SPEC_MOBILE_IOS.md)
+> - **현재 상태:** **M1~M4 앱 전체 · M5 이관 완료 · M6 GitHub Pages 배포 완료 + UX/통계 고도화 · 웹앱 전수 감사 안정화 패치 15건 · 웹 GIS 1시간 단기 토큰 캐시 + 모바일 iOS 전환 Phase 1~4(M1~M3 전체: Capacitor 8 설정 · 네이티브 인증/브릿지/클립보드/앨범 · 비블로킹 `hydrate`/UX 하드닝 · `ios/` SPM 스캐폴딩/Swift/에셋/GitHub Actions `ios-ipa.yml`) 완료 · M4 실기기 검증 대기** (`npm run typecheck` 0오류, Vitest 10스위트 79건 + Python unittest 7건 = 총 86건 통과, 웹 PWA + Capacitor 듀얼 빌드 · `npx cap sync ios` · `plutil -lint` 검증 완료)
 
 ---
 

@@ -139,8 +139,11 @@ export async function resolvePhotoState(
       }
 
       if (storageMode === 'google_drive') {
-        const canFetchFromDrive =
-          isTokenValid() || (isNativeAuth() && useTheaterStore.getState().googleConnected);
+        const { googleConnected, authRestoring } = useTheaterStore.getState();
+        if (isNativeAuth() && authRestoring && !isTokenValid() && !googleConnected) {
+          return { url: null, status: 'loading' };
+        }
+        const canFetchFromDrive = isTokenValid() || (isNativeAuth() && googleConnected);
         if (!canFetchFromDrive) {
           return { url: null, status: 'auth_required' };
         }
@@ -197,6 +200,7 @@ export function usePhotoState(
   const enabled = options.enabled ?? true;
   const storageMode = useTheaterStore((s) => s.storageMode);
   const googleConnected = useTheaterStore((s) => s.googleConnected);
+  const authRestoring = useTheaterStore((s) => s.authRestoring);
   const authRevision = useTheaterStore((s) => s.authRevision);
   const [state, setState] = useState<PhotoLoadState>(() => getInitialPhotoState(fileId, enabled));
 
@@ -213,7 +217,7 @@ export function usePhotoState(
     return () => {
       active = false;
     };
-  }, [fileId, enabled, storageMode, googleConnected, authRevision]);
+  }, [fileId, enabled, storageMode, googleConnected, authRestoring, authRevision]);
 
   return state;
 }

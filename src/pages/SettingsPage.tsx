@@ -22,7 +22,8 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
-import { hasGoogleClientId } from '@/services/auth/googleAuth';
+import { isAuthConfigured, isNativeAuth } from '@/services/auth/googleAuth';
+import { exportJsonWithNativeShare } from '@/services/native/nativeBridge';
 import {
   detectVenueMergeCandidates,
   type VenueMergeCandidate,
@@ -46,8 +47,10 @@ export function SettingsPage() {
   const embeddingIndex = useTheaterStore((s) => s.embeddingIndex);
   const storageMode = useTheaterStore((s) => s.storageMode);
   const syncStatus = useTheaterStore((s) => s.syncStatus);
+  const authUserEmail = useTheaterStore((s) => s.authUserEmail);
   const embeddingProgress = useTheaterStore((s) => s.embeddingProgress);
   const photoBundleProgress = useTheaterStore((s) => s.photoBundleProgress);
+  const nativeAuth = isNativeAuth();
 
   const connectGoogleDrive = useTheaterStore((s) => s.connectGoogleDrive);
   const reauthenticateGoogle = useTheaterStore((s) => s.reauthenticateGoogle);
@@ -212,16 +215,19 @@ export function SettingsPage() {
     return { duplicates, pendingBundlePhotos, missingPhotoCount };
   }, [reviews]);
 
-  const handleExportJson = () => {
+  const handleExportJson = async () => {
     const json = exportDatabaseJson();
-    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `theater_db_${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast('theater_db.json 파일을 내보냈습니다.', 'ok');
+    const fileName = `theater_db_${new Date().toISOString().slice(0, 10)}.json`;
+    try {
+      const result = await exportJsonWithNativeShare(fileName, json);
+      if (result === 'shared') {
+        showToast('theater_db.json 공유 시트를 열었습니다.', 'ok');
+      } else if (result === 'downloaded') {
+        showToast('theater_db.json 파일을 내보냈습니다.', 'ok');
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'JSON 내보내기에 실패했습니다.', 'danger');
+    }
   };
 
   const handleSelectJsonFile = async (file: File) => {
@@ -465,19 +471,32 @@ export function SettingsPage() {
       {/* 1. 저장소 & 백업 관리 */}
       <section className="space-y-4 rounded-2xl border border-subtle bg-surface p-5 shadow-card">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 items-center gap-2">
             {storageMode === 'google_drive' ? (
-              <Cloud className="h-5 w-5 text-velvet" />
+              <Cloud className="h-5 w-5 shrink-0 text-velvet" />
             ) : (
-              <HardDrive className="h-5 w-5 text-spotlight" />
+              <HardDrive className="h-5 w-5 shrink-0 text-spotlight" />
             )}
-            <div>
-              <h2 className="text-sm font-bold text-primary">
-                {storageMode === 'google_drive'
-                  ? 'Google Drive 동기화 (JH_Dress_Circle/)'
-                  : '로컬 테스트 모드 (브라우저 IndexedDB)'}
-              </h2>
-              <p className="text-[11px] text-secondary tabular-nums">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm font-bold text-primary">
+                  {storageMode === 'google_drive'
+                    ? 'Google Drive 동기화 (JH_Dress_Circle/)'
+                    : nativeAuth
+                      ? '로컬 테스트 모드 (기기 로컬 저장소)'
+                      : '로컬 테스트 모드 (브라우저 IndexedDB)'}
+                </h2>
+                {storageMode === 'google_drive' && nativeAuth && (
+                  <span className="inline-flex shrink-0 flex-col items-center rounded-lg border border-status-ok/35 bg-status-ok/10 px-2 py-0.5 text-[10px] font-bold leading-tight text-status-ok whitespace-nowrap">
+                    <span>모바일 앱</span>
+                    <span>자동 갱신</span>
+                  </span>
+                )}
+              </div>
+              <p className="truncate text-[11px] text-secondary tabular-nums">
+                {storageMode === 'google_drive' && authUserEmail ? (
+                  <span className="font-medium text-primary">{authUserEmail} · </span>
+                ) : null}
                 마지막 백업: {db?.metadata.lastBackupAt?.slice(0, 10) ?? '기록 없음'} · 총{' '}
                 {reviews.length}편
               </p>
@@ -516,7 +535,7 @@ export function SettingsPage() {
             ) : (
               <button
                 type="button"
-                disabled={!hasGoogleClientId()}
+                disabled={!isAuthConfigured()}
                 onClick={() => {
                   if (reviews.length > 0) {
                     setDriveSwitchDialogOpen(true);
@@ -631,7 +650,7 @@ export function SettingsPage() {
             <input
               ref={jsonInputRef}
               type="file"
-              accept="application/json,.json"
+              accept=".json,application/json,text/plain"
               className="hidden"
               onChange={(e) => {
                 const f = e.target.files?.[0];
@@ -651,7 +670,7 @@ export function SettingsPage() {
             <div>
               <button
                 type="button"
-                onClick={handleExportJson}
+                onClick={() => void handleExportJson()}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-subtle bg-surface px-3.5 py-2 text-xs font-bold text-primary hover:bg-elevated"
               >
                 <Download className="h-3.5 w-3.5" />
@@ -817,7 +836,7 @@ export function SettingsPage() {
               APP_CLIENT_KEY
             </code>{' '}
             값을 입력한 뒤 <strong>[프록시 설정 저장] → [Test @cf/baai/bge-m3]</strong>로
-            연결을 확인하세요. (이 기기 브라우저에만 저장되며 Google Drive 백업에는 포함되지
+            연결을 확인하세요. ({nativeAuth ? '이 기기에만' : '이 기기 브라우저에만'} 저장되며 Google Drive 백업에는 포함되지
             않습니다.)
           </p>
           <p>
@@ -1164,7 +1183,7 @@ export function SettingsPage() {
         <div>
           <h2 className="text-sm font-bold text-status-danger">로그아웃 및 로컬 캐시 초기화</h2>
           <p className="mt-0.5 text-xs text-secondary">
-            브라우저에 캐시된 관극 데이터·임베딩·임시저장·사진 캐시를 모두 비우고 초기 화면으로 돌아갑니다. (Google Drive 원본은 유지)
+            {nativeAuth ? '이 기기에' : '브라우저에'} 캐시된 관극 데이터·임베딩·임시저장·사진 캐시를 모두 비우고 초기 화면으로 돌아갑니다. (Google Drive 원본은 유지)
           </p>
         </div>
         <button
@@ -1217,7 +1236,11 @@ export function SettingsPage() {
       <ConfirmDialog
         open={signOutDialogOpen}
         title="로컬 캐시 초기화 및 로그아웃"
-        message="이 브라우저에 저장된 캐시와 미동기화 임시 저장본을 모두 지우고 초기 화면으로 이동할까요?"
+        message={
+          nativeAuth
+            ? '이 기기에 저장된 캐시와 미동기화 임시 저장본을 모두 지우고 초기 화면으로 이동할까요?'
+            : '이 브라우저에 저장된 캐시와 미동기화 임시 저장본을 모두 지우고 초기 화면으로 이동할까요?'
+        }
         confirmLabel="초기화 실행"
         tone="danger"
         onConfirm={async () => {
@@ -1247,7 +1270,7 @@ export function SettingsPage() {
       <ConfirmDialog
         open={driveSwitchDialogOpen}
         title="Google Drive로 연결 전환"
-        message={`현재 로컬 모드에 ${reviews.length}편의 관극 기록이 있습니다.\nGoogle Drive에 기존 theater_db.json이 이미 존재하면 원격 데이터로 전환되며, 로컬 기록은 브라우저 내부 백업에 안전 보관됩니다.\n(로컬 데이터를 유지하려면 먼저 JSON 다운로드를 권장합니다.)`}
+        message={`현재 로컬 모드에 ${reviews.length}편의 관극 기록이 있습니다.\nGoogle Drive에 기존 theater_db.json이 이미 존재하면 원격 데이터로 전환되며, 로컬 기록은 ${nativeAuth ? '기기 내부' : '브라우저 내부'} 백업에 안전 보관됩니다.\n(로컬 데이터를 유지하려면 먼저 JSON 다운로드를 권장합니다.)`}
         confirmLabel="Google Drive 연결"
         tone="primary"
         busy={switchingDrive}

@@ -1,53 +1,68 @@
+import { Capacitor } from '@capacitor/core';
+import { NativeGoogleAuthAdapter } from './nativeGoogleAuthAdapter';
 import type { AuthAdapter, AuthTokenResult } from './types';
 import { WebGisAuthAdapter } from './webGisAuthAdapter';
 
 export { getGoogleClientId, hasGoogleClientId, isGisScriptLoaded } from './webGisAuthAdapter';
 export type { AuthAdapter, AuthTokenResult } from './types';
 
-let activeAdapter: AuthAdapter = new WebGisAuthAdapter();
+const webGisAuthAdapter = new WebGisAuthAdapter();
+const nativeGoogleAuthAdapter = new NativeGoogleAuthAdapter();
+let overrideAdapter: AuthAdapter | null = null;
 
-export function setAuthAdapter(adapter: AuthAdapter): void {
-  activeAdapter = adapter;
+export function setAuthAdapter(adapter: AuthAdapter | null): void {
+  overrideAdapter = adapter;
+}
+
+export function resetAuthAdapter(): void {
+  overrideAdapter = null;
 }
 
 export function getAuthAdapter(): AuthAdapter {
-  return activeAdapter;
+  if (overrideAdapter) {
+    return overrideAdapter;
+  }
+  return Capacitor.isNativePlatform() ? nativeGoogleAuthAdapter : webGisAuthAdapter;
 }
 
 export function isNativeAuth(): boolean {
-  return activeAdapter.isNative;
+  return getAuthAdapter().isNative;
 }
 
 export function isAuthConfigured(): boolean {
-  return activeAdapter.isConfigured();
+  return getAuthAdapter().isConfigured();
 }
 
 export function isTokenValid(): boolean {
-  return activeAdapter.hasValidToken();
+  return getAuthAdapter().hasValidToken();
 }
 
 export function getAccessToken(): string | null {
-  return activeAdapter.getAccessToken();
+  return getAuthAdapter().getAccessToken();
+}
+
+export function getAuthUserEmail(): string | null {
+  return getAuthAdapter().getUserEmail();
 }
 
 export function ensureAccessToken(options?: { forceRefresh?: boolean }): Promise<string> {
-  return activeAdapter.ensureAccessToken(options);
+  return getAuthAdapter().ensureAccessToken(options);
 }
 
 export function requestGoogleSignIn(
   prompt: '' | 'consent' | 'select_account' = '',
 ): Promise<AuthTokenResult> {
-  return activeAdapter.signIn(prompt);
+  return getAuthAdapter().signIn(prompt);
 }
 
 export function restoreAuthSession(): Promise<AuthTokenResult | null> {
-  return activeAdapter.restoreSession();
+  return getAuthAdapter().restoreSession();
 }
 
 export function signOutGoogle(): Promise<void> {
-  return activeAdapter.signOut();
+  return getAuthAdapter().signOut();
 }
 
 export function invalidateAuthToken(): void {
-  activeAdapter.invalidateToken();
+  getAuthAdapter().invalidateToken();
 }

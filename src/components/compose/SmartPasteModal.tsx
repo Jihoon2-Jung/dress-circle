@@ -1,6 +1,8 @@
 import { ClipboardPaste, Sparkles, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { BottomSheet } from '@/components/common/BottomSheet';
+import { isNativeAuth } from '@/services/auth/googleAuth';
+import { readTextFromClipboard } from '@/services/formatter/clipboard';
 import {
   parsePastedReviewText,
   type SmartPasteMode,
@@ -37,20 +39,26 @@ export function SmartPasteModal({ open, onClose, onApply }: SmartPasteModalProps
 
   const handleReadClipboard = async () => {
     setClipboardError(null);
-    if (typeof navigator === 'undefined' || !navigator.clipboard?.readText) {
-      setClipboardError('이 브라우저에서는 클립보드 직접 읽기를 지원하지 않습니다. 아래 칸에 Cmd+V로 붙여넣어 주세요.');
+    const res = await readTextFromClipboard();
+    if (res.ok) {
+      setRawText(res.text);
       return;
     }
-    try {
-      const text = await navigator.clipboard.readText();
-      if (!text.trim()) {
-        setClipboardError('클립보드가 비어 있습니다.');
-        return;
-      }
-      setRawText(text);
-    } catch {
-      setClipboardError('클립보드 읽기 권한이 차단되었습니다. 아래 칸에 직접 붙여넣기(Cmd+V)해 주세요.');
+    if (res.reason === 'unsupported') {
+      setClipboardError(
+        '이 환경에서는 클립보드 직접 읽기를 지원하지 않습니다. 아래 입력칸에 붙여넣어 주세요.',
+      );
+      return;
     }
+    if (res.reason === 'empty') {
+      setClipboardError('클립보드가 비어 있습니다.');
+      return;
+    }
+    setClipboardError(
+      isNativeAuth()
+        ? '클립보드 읽기 권한이 차단되었습니다. iOS 붙여넣기 팝업에서 허용을 누르거나 아래 입력칸을 길게 눌러 붙여넣기해 주세요.'
+        : '클립보드 읽기 권한이 차단되었습니다. 아래 칸에 직접 붙여넣기(Cmd+V)해 주세요.',
+    );
   };
 
   const handleSubmit = () => {

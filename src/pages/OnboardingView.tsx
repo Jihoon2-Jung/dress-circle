@@ -1,6 +1,6 @@
 import { Cloud, FileUp, Sparkles, Theater, FlaskConical } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { hasGoogleClientId } from '@/services/auth/googleAuth';
+import { isAuthConfigured, isNativeAuth } from '@/services/auth/googleAuth';
 import { useTheaterStore } from '@/store/useTheaterStore';
 import { createEmptyTheaterDatabase, parseTheaterDatabase } from '@/types/validation';
 
@@ -103,7 +103,8 @@ export function OnboardingView() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const googleReady = hasGoogleClientId();
+  const googleReady = isAuthConfigured();
+  const nativeAuth = isNativeAuth();
 
   const handleGoogleConnect = async () => {
     setBusy(true);
@@ -147,7 +148,7 @@ export function OnboardingView() {
   };
 
   return (
-    <div className="flex min-h-dvh flex-col items-center justify-center bg-canvas px-4 py-10 text-primary">
+    <div className="flex min-h-dvh flex-col items-center justify-center bg-canvas px-4 pt-[calc(2.5rem+env(safe-area-inset-top,0px))] pb-[calc(2.5rem+env(safe-area-inset-bottom,0px))] text-primary">
       <div className="w-full max-w-lg space-y-6 rounded-3xl border border-subtle bg-surface p-6 shadow-card-hover sm:p-8">
         <div className="flex flex-col items-center text-center">
           <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-velvet text-white shadow-md">
@@ -223,7 +224,7 @@ export function OnboardingView() {
           <input
             ref={fileInputRef}
             type="file"
-            accept="application/json,.json"
+            accept=".json,application/json,text/plain"
             className="hidden"
             onChange={(e) => {
               const file = e.target.files?.[0];
@@ -240,7 +241,7 @@ export function OnboardingView() {
             <code className="rounded bg-surface px-1 py-0.5 font-mono text-[10px]">
               JH_Dress_Circle/
             </code>
-            ) 및 브라우저 IndexedDB에만 저장되며, Cloudflare Workers AI 프록시는 무상태로 벡터 계산만 수행합니다.
+            ) 및 {nativeAuth ? '기기 로컬 저장소' : '브라우저 IndexedDB'}에만 저장되며, Cloudflare Workers AI 프록시는 무상태로 벡터 계산만 수행합니다.
           </p>
         </div>
       </div>

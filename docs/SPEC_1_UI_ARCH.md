@@ -120,7 +120,7 @@
 10. **사진 첨부 (`photoFileIds`)**
     * 웹/모바일 사진 선택 시 `imageProcessor`가 `1024px` WebP로 자동 압축해 Google Drive `photos/`에 업로드(실패 시 건별 오류 토스트 안내).
     * **지연 삭제 안전장치:** 기존 저장 후기 수정 중 사진을 제거해도 `[저장]` 완료 전까지 Drive 원본을 삭제하지 않고, 취소/초기화 시 원본을 보존한다(현재 편집 세션에서 새로 올린 미저장 사진만 초기화 시 정리).
-    * **모바일 입력 안정성:** 모든 주요 입력창·자동완성에 모바일 16px(`text-base sm:text-sm`) 및 `pointerdown` 외부 클릭 닫기를 적용해 iOS 자동 확대 및 터치 오선택을 방지한다.
+    * **모바일 입력 안정성:** 모든 주요 입력창·자동완성·`<select>` 필터에 모바일 16px(`text-base sm:text-sm` 또는 `text-base sm:text-xs`) 및 `pointerdown` 외부 클릭 닫기를 적용해 iOS 자동 확대 및 터치 오선택을 방지한다.
 
 #### 실시간 인스타 미리보기 & 1클릭 복사 패널
 * 상단 글자수 카운터 (`N / 2,200자` — 인스타 캡션 상한 체크).
@@ -154,7 +154,7 @@
 
 형제 프로젝트(`JH_Wine_Forest`)의 전수 감사에서 검증된 아래 안전장치를 1차 구현부터 내장한다.
 1. **`window.confirm` / `window.alert` 사용 금지:** 삭제·덮어쓰기·복원 확인은 모두 앱 내 공용 `<ConfirmDialog />` 사용 (`WKWebView` 크래시 방지).
-2. **모달 스택 & 스크롤 잠금:** `BottomSheet`와 `PhotoLightbox`가 중첩될 때 `registerModalLayer` 참조 카운트로 ESC 키가 최상단 모달만 닫고 배경 스크롤 누수를 방지한다.
+2. **모달 스택 · 3중 배경 스크롤 잠금 · 라이트박스 제스처:** `BottomSheet`와 `PhotoLightbox`가 중첩될 때 `registerModalLayer` 참조 카운트로 ESC/Android 뒤로가기가 최상단 모달만 닫고, `html`+`body` 동시 잠금·non-passive `touchmove` 경계 판별·`overscroll-contain`으로 iOS WKWebView 배경 스크롤 누수를 차단한다. `PhotoLightbox`는 `1x~4x` 멀티터치 핀치/팬/더블탭/휠 줌과 1x 배경 터치 닫기 시 450ms Ghost-Click 차단을 내장한다.
 3. **편집 중 백그라운드 동기화 보호 (`useRef`) & 만료 드래프트 방어:** `ComposePage` / `ReviewEditor` 작성 도중 Google Drive 폴링이나 포그라운드 복귀가 일어나도 사용자가 입력 중인 폼 드래프트가 초기화되지 않도록 보호하며, 로컬 `draft_autosave`를 IndexedDB에 임시 보존해 브라우저 새로고침 시에도 작성 중인 긴 후기가 날아가지 않게 한다. 수정 모드 진입 시 저장된 리뷰(`updatedAt`)가 임시 드래프트보다 최신이면 오래된 드래프트를 자동 폐기해 최신본 역덮어쓰기를 차단한다.
 4. **프라이버시 · 인증 · 사진 상태 안전장치:**
    * **웹 GIS 1시간 단기 토큰 유지 (`WebGisAuthAdapter`):** 발급받은 단기 Google Access Token과 `expiresAt`·`clientId`를 `localStorage`(`jh_dress_circle_web_gis_session`)에 캐시해 1시간 유효기간(60초 안전 버퍼 제외) 내 강제 리프레시·PWA 재실행 시 재인증 없이 세션을 자동 복원한다. 만료 시점 도달, HTTP 401(`invalidateToken`), 클라이언트 ID 불일치 또는 로그아웃 시 메모리와 스토리지에서 즉시 삭제한다.

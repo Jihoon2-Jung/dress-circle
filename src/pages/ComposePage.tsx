@@ -283,8 +283,15 @@ export function ComposePage() {
 
       if (copyAfterSave) {
         const text = formatReviewForInstagram(saved);
-        await copyTextToClipboard(text);
-        showToast('후기를 저장하고 인스타 포맷을 클립보드에 복사했습니다!', 'ok');
+        const copied = await copyTextToClipboard(text);
+        if (copied) {
+          showToast('후기를 저장하고 인스타 포맷을 클립보드에 복사했습니다!', 'ok');
+        } else {
+          showToast(
+            '후기는 저장되었으나 클립보드 복사에 실패했습니다. 상세 화면에서 다시 복사해 주세요.',
+            'warn',
+          );
+        }
       } else {
         showToast(editId ? '관극 후기를 수정했습니다.' : '새 관극 후기를 저장했습니다.', 'ok');
       }

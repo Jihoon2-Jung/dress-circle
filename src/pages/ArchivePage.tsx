@@ -287,7 +287,7 @@ export function ArchivePage() {
               aria-label="월별 추이 연도 선택"
               value={monthlyYearScope}
               onChange={(e) => setMonthlyYearScope(e.target.value)}
-              className="rounded-lg border border-subtle bg-elevated px-2.5 py-1 text-xs font-semibold text-primary focus:outline-none"
+              className="rounded-lg border border-subtle bg-elevated px-2.5 py-1 text-base font-semibold text-primary focus:outline-none sm:text-xs"
             >
               <option value="all">전체 연도 합산</option>
               {[...stats.yearlyCounts].reverse().map((y) => (

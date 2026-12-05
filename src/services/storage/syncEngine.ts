@@ -44,6 +44,7 @@ export interface SavePolicyParams {
   expectedModifiedTime: string | null;
   forceOverwrite?: boolean;
   now?: Date;
+  onSaved?: (saved: { fileId: string; modifiedTime: string }) => void;
 }
 
 /**
@@ -127,6 +128,7 @@ export class SyncEngine {
       }
 
       const saved = await adapter.saveDb(params.fileId, payloadToSave, expected);
+      params.onSaved?.(saved);
       return {
         fileId: saved.fileId,
         modifiedTime: saved.modifiedTime,

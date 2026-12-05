@@ -116,7 +116,7 @@ export interface TheaterDatabase {
   * 요청: `{ "texts": ["검색어 또는 후기 텍스트", ...] }` (배치 최대 20건)
   * 응답: `{ "model": "@cf/baai/bge-m3", "dims": 1024, "embeddings": [[...], ...] }`
 * **보안:**
-  * `wrangler.toml` / Cloudflare 환경변수 `ALLOWED_ORIGINS`로 본인 GitHub Pages 도메인 + `http://localhost:*`만 CORS 허용.
+  * `wrangler.toml` / Cloudflare 환경변수 `ALLOWED_ORIGINS`로 본인 GitHub Pages 도메인 + `http://localhost:*` / `http://127.0.0.1:*` + Capacitor 모바일 출처(`capacitor://localhost`, `https://localhost`)만 CORS 허용.
   * 선택적 `X-App-Client-Key` (Cloudflare Secret `APP_CLIENT_KEY` 설정 시 상수 시간 비교 검증 — 앱에서는 `theater_db.json` 백업에 섞지 않고 기기별 `localStorage`에만 분리 보관) 및 요청 길이/배치 상한 방어로 무료 Neurons 할당량(일 10,000 Neurons) 보호.
 * **무료 할당량 여유:** 151건 전체 초기 임베딩 ≈ 수십 Neurons 수준. 일상적인 검색·신규 추가는 하루 수십~수백 건도 무료 한도 내에서 여유 있게 동작.
 
@@ -210,7 +210,9 @@ JH_Dress_Circle/
 ├── docs/
 │   ├── SPEC_1_UI_ARCH.md
 │   ├── SPEC_2_DATA_EXEC.md
-│   └── IMPLEMENTATION_PLAN.md
+│   ├── IMPLEMENTATION_PLAN.md
+│   ├── MOBILE_IMPLEMENTATION_PLAN.md
+│   └── SPEC_MOBILE_IOS.md
 ├── workers/
 │   └── embedding-proxy/            # Cloudflare Workers AI (@cf/baai/bge-m3) 무상태 프록시
 │       ├── src/index.ts
@@ -230,12 +232,15 @@ JH_Dress_Circle/
 │   │   ├── ArchivePage.tsx         # 탭 3: 복합 공연장 트리 · 3탭 인사이트 · N차 아카이브
 │   │   ├── SettingsPage.tsx        # 탭 4: Google Drive · 백업 · 공연장 일괄 정리 · Workers AI 관리
 │   │   └── OnboardingView.tsx      # 초기 실행 / Google 로그인 / JSON Import
+│   ├── plugins/
+│   │   └── googleDriveAuth.ts      # Capacitor GoogleDriveAuth 네이티브 플러그인 브릿지
 │   ├── services/
-│   │   ├── auth/                   # Google Auth 어댑터 (Web GIS + 확장 가능한 인터페이스)
-│   │   ├── formatter/              # instagramFormatter.ts (9단 포맷터) + reviewParser.ts (AI JSON/인스타글 스마트 붙여넣기)
+│   │   ├── auth/                   # Google Auth 파사드 (Web GIS + Capacitor NativeGoogleAuthAdapter)
+│   │   ├── formatter/              # instagramFormatter.ts (9단 포맷터) + reviewParser.ts + clipboard.ts (네이티브/웹 분기)
 │   │   ├── search/                 # hybridSearch.ts + embeddingClient.ts + vectorCodec.ts
 │   │   ├── analytics/              # archiveCalculator.ts + venueNormalizer.ts (공연장 트리·일괄 병합·제목 정규화)
-│   │   ├── media/                  # imageProcessor.ts + photoPicker.ts + photoLoader.ts
+│   │   ├── media/                  # imageProcessor.ts + photoPicker.ts (네이티브 다중 앨범/웹 분기) + photoLoader.ts
+│   │   ├── native/                 # nativeBridge.ts (상태바·JSON 공유·포그라운드 생명주기·Android 뒤로가기)
 │   │   └── storage/                # googleDriveAdapter.ts + localOnlyAdapter.ts + syncEngine.ts + localCache.ts
 │   ├── store/useTheaterStore.ts
 │   ├── styles/tokens.css
@@ -249,8 +254,13 @@ JH_Dress_Circle/
 │   ├── venueAndParser.test.ts      # 공연장 정규화/트리/병합후보, 부제 제목 정규화, AI JSON/인스타 스마트 파서
 │   ├── uiComponents.test.tsx       # ComposePage(9단/스마트붙여넣기), ReviewsPage, ArchivePage, SettingsPage(일괄병합)
 │   ├── auditFixes.test.tsx         # 사진 지연 삭제, ConflictModal 실패 토스트, 키 정리, 만료 드래프트, 사진 상태, 초성 가드, 번들 부분 복구, 웹 GIS 1시간 토큰 캐시 복원·파기
+│   ├── mobileNative.test.ts        # Capacitor 네이티브 인증(TTL/Single-Flight/오프라인 NETWORK_ERROR/sessionGeneration), Drive 401 재시도, 클립보드, 다중 앨범 피커, 브릿지, 비블로킹 hydrate/photoLoader/보조 Drive 액션/UI 분기
+│   ├── photoLightbox.test.tsx      # PhotoLightbox 핀치·팬·더블탭 줌, 1x 배경 터치 Ghost-Click 차단, 상태 안내 카드, BottomSheet html+body 3중 잠금
 │   └── test_instagram_theater_importer.py # 151건 파서, Mojibake, AI JSON 반영, theater_db 내보내기
-└── .github/workflows/deploy.yml    # GitHub Pages 자동 빌드/테스트/배포
+├── ios/                            # Capacitor 8 iOS 네이티브 프로젝트 (SPM 전용, GoogleSignIn-iOS · GoogleDriveAuthPlugin · DressCircleViewController)
+└── .github/workflows/
+    ├── deploy.yml                  # GitHub Pages 자동 빌드/테스트/배포
+    └── ios-ipa.yml                 # Xcode 27 무서명 iOS IPA 빌드 및 Info.plist 검증 워크플로우
 ```
 
 ---
@@ -282,7 +292,7 @@ JH_Dress_Circle/
 
 ## 8. 최종 완료 기준 (Definition of Done)
 
-- [x] `npm run typecheck`, `npm run test` (8 스위트 59건), `npm run build` (PWA `dist/sw.js` 포함), Python 단위 테스트 (7건) 100% 통과
+- [x] `npm run typecheck`, `npm run test` (10 스위트 79건), `npm run build` (PWA `dist/sw.js` 포함) 및 `npm run build:mobile` (Capacitor 번들), Python 단위 테스트 (7건) 100% 통과
 - [x] **9단 작성기 → 인스타 복사** 시 별점 없이 `제목 / 날짜-개인코드 시각 (런타임분) / 극장 / 선택이유 / 한줄평 / 비평 3축 / 추천여부 / + 부록 / 해시태그(빈 줄 없이 다음 줄, 숨김 옵션 반영)` 순서로 정확히 출력
 - [x] 부정적 후기 `해시태그 생략` ON 시 DB 검색은 유지하면서 복사본에서만 `#태그` 완벽 제거
 - [x] 정확한 키워드뿐 아니라 문장형·맥락 질의 시 Cloudflare Workers AI(`bge-m3`) 하이브리드 검색이 관련 후기를 상단에 추천하고, 오프라인에서도 키워드 검색으로 정상 동작

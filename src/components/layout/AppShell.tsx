@@ -9,11 +9,12 @@ import {
   Sun,
   Theater,
 } from 'lucide-react';
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { ConflictModal } from '@/components/common/ConflictModal';
 import { SyncBadge } from '@/components/common/SyncBadge';
 import { ToastBar } from '@/components/common/ToastBar';
+import { initAndroidBackButton, initAppLifecycleListeners } from '@/services/native/nativeBridge';
 import { useTheaterStore } from '@/store/useTheaterStore';
 
 const NAV_ITEMS = [
@@ -36,33 +37,54 @@ export function AppShell({ children }: AppShellProps) {
   const toggleTheme = useTheaterStore((s) => s.toggleTheme);
   const maskPersonalCode = useTheaterStore((s) => s.maskPersonalCode);
   const toggleMaskPersonalCode = useTheaterStore((s) => s.toggleMaskPersonalCode);
-  const flushPendingChanges = useTheaterStore((s) => s.flushPendingChanges);
-  const pullFromRemote = useTheaterStore((s) => s.pullFromRemote);
+  const syncOnForegroundResume = useTheaterStore((s) => s.syncOnForegroundResume);
+  const showToast = useTheaterStore((s) => s.showToast);
 
-  // 온라인 복귀 / 탭 포그라운드 복귀 시 안전한 백그라운드 동기화 (미저장 변경이 있으면 pull 차단)
+  const pathnameRef = useRef(location.pathname);
+  pathnameRef.current = location.pathname;
+
+  // 온라인 복귀 시 즉시 동기화(미동기화 임베딩 플러시 포함)
   useEffect(() => {
     const handleOnline = () => {
-      const state = useTheaterStore.getState();
-      if (state.hasUnsyncedChanges) {
-        void flushPendingChanges();
-      } else {
-        void pullFromRemote({ silent: true });
-      }
-    };
-    const handleVisibility = () => {
-      if (document.visibilityState !== 'visible') return;
-      const state = useTheaterStore.getState();
-      if (!state.hasUnsyncedChanges) {
-        void pullFromRemote({ silent: true });
-      }
+      void syncOnForegroundResume({ force: true });
     };
     window.addEventListener('online', handleOnline);
-    document.addEventListener('visibilitychange', handleVisibility);
     return () => {
       window.removeEventListener('online', handleOnline);
-      document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [flushPendingChanges, pullFromRemote]);
+  }, [syncOnForegroundResume]);
+
+  // 포그라운드 복귀(iOS appStateChange / 웹 visibilitychange) 및 Android 뒤로가기 선행 호환
+  useEffect(() => {
+    let active = true;
+    let cleanupBack: (() => void) | undefined;
+    let cleanupLifecycle: (() => void) | undefined;
+
+    void initAndroidBackButton({
+      getPathname: () => pathnameRef.current,
+      navigateBack: () => navigate(-1),
+      navigateHome: () => navigate('/', { replace: true }),
+      showExitHint: () => showToast('한 번 더 누르면 앱이 종료됩니다.', 'info'),
+    }).then((fn) => {
+      if (active) cleanupBack = fn;
+      else fn();
+    });
+
+    void initAppLifecycleListeners({
+      onResume: () => {
+        void syncOnForegroundResume();
+      },
+    }).then((fn) => {
+      if (active) cleanupLifecycle = fn;
+      else fn();
+    });
+
+    return () => {
+      active = false;
+      cleanupBack?.();
+      cleanupLifecycle?.();
+    };
+  }, [navigate, showToast, syncOnForegroundResume]);
 
   const isOnCompose = location.pathname.startsWith('/compose');
 

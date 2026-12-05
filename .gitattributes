@@ -1,0 +1,19 @@
+* text=auto eol=lf
+
+*.sh text=lf
+gradlew text=lf
+*.pbxproj text=lf
+*.plist text=lf
+*.swift text=lf
+*.kt text=lf
+*.gradle text=lf
+*.xml text=lf
+
+*.bat text=crlf
+*.cmd text=crlf
+
+*.png binary
+*.jpg binary
+*.webp binary
+*.ico binary
+*.jar binary

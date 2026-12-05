@@ -455,7 +455,7 @@ export function ReviewsPage() {
               aria-label="공연장 필터"
               value={searchFilter.venue}
               onChange={(e) => setSearchFilter({ venue: e.target.value, venueLabel: null })}
-              className="rounded-xl border border-subtle bg-elevated/60 px-3 py-2 text-xs font-medium text-primary focus:border-velvet focus:outline-none"
+              className="rounded-xl border border-subtle bg-elevated/60 px-3 py-2 text-base font-medium text-primary focus:border-velvet focus:outline-none sm:text-xs"
             >
               <option value="all">모든 공연장</option>
               {searchFilter.venue.startsWith('complex:') && (
@@ -474,7 +474,7 @@ export function ReviewsPage() {
               aria-label="극단·인물 필터"
               value={searchFilter.entity}
               onChange={(e) => setSearchFilter({ entity: e.target.value })}
-              className="rounded-xl border border-subtle bg-elevated/60 px-3 py-2 text-xs font-medium text-primary focus:border-velvet focus:outline-none"
+              className="rounded-xl border border-subtle bg-elevated/60 px-3 py-2 text-base font-medium text-primary focus:border-velvet focus:outline-none sm:text-xs"
             >
               <option value="all">모든 극단 · 연출 · 배우</option>
               {filterOptions.entities.map((ent) => (
@@ -490,7 +490,7 @@ export function ReviewsPage() {
               onChange={(e) =>
                 setSearchFilter({ recommendation: e.target.value as RecommendationFilter })
               }
-              className="rounded-xl border border-subtle bg-elevated/60 px-3 py-2 text-xs font-medium text-primary focus:border-velvet focus:outline-none"
+              className="rounded-xl border border-subtle bg-elevated/60 px-3 py-2 text-base font-medium text-primary focus:border-velvet focus:outline-none sm:text-xs"
             >
               <option value="all">모든 후기 상태</option>
               <option value="recommended">추천 명시 글</option>
@@ -503,7 +503,7 @@ export function ReviewsPage() {
               aria-label="정렬 기준"
               value={searchFilter.sortBy}
               onChange={(e) => setSearchFilter({ sortBy: e.target.value as ReviewSortOrder })}
-              className="rounded-xl border border-subtle bg-elevated/60 px-3 py-2 text-xs font-medium text-primary focus:border-velvet focus:outline-none"
+              className="rounded-xl border border-subtle bg-elevated/60 px-3 py-2 text-base font-medium text-primary focus:border-velvet focus:outline-none sm:text-xs"
             >
               <option value="date_desc">최신 관극일순 (검색 시 관련도순)</option>
               <option value="relevance">관련도순</option>
