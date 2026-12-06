@@ -9,7 +9,7 @@ import {
   Sparkles,
   UserCheck,
 } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ReviewPhotoThumb } from '@/components/common/PhotoLightbox';
 import { copyTextToClipboard } from '@/services/formatter/clipboard';
 import {
@@ -60,7 +60,16 @@ export function ReviewCard({
   onCopied,
 }: ReviewCardProps) {
   const [copied, setCopied] = useState(false);
+  const copiedTimerRef = useRef<number | null>(null);
   const hasNoPhotos = !review.photoFileIds || review.photoFileIds.length === 0;
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+    };
+  }, []);
 
   const previewBody =
     review.critique.directionAndScript ||
@@ -75,7 +84,13 @@ export function ReviewCard({
     if (ok) {
       setCopied(true);
       onCopied?.(review.title);
-      window.setTimeout(() => setCopied(false), 1800);
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+      copiedTimerRef.current = window.setTimeout(() => {
+        setCopied(false);
+        copiedTimerRef.current = null;
+      }, 1800);
     }
   };
 
@@ -102,7 +117,7 @@ export function ReviewCard({
             {review.hideHashtagsOnCopy && (
               <span
                 className="inline-flex items-center gap-1 rounded-full bg-status-warn/15 px-2 py-0.5 text-[11px] font-semibold text-status-warn"
-                title="인스타 복사 시 해시태그 생략 설정됨 (앱 내부 검색 유지)"
+                title="복사 시 해시태그 생략 설정됨 (앱 내부 검색 유지)"
               >
                 <Lock className="h-3 w-3" />
                 태그 비공개
@@ -222,8 +237,8 @@ export function ReviewCard({
       </div>
 
       {/* 하단 액션 바 */}
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-subtle/80 pt-3">
-        <div className="flex flex-wrap items-center gap-1.5">
+      <div className="mt-4 flex items-center justify-between gap-2 border-t border-subtle/80 pt-3">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
           {review.internalThemes.slice(0, 3).map((theme) => (
             <span
               key={theme}
@@ -234,24 +249,28 @@ export function ReviewCard({
           ))}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           <button
             type="button"
             onClick={() => void handleCopy()}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-colors ${
+            className={`inline-flex min-w-[82px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-1.5 text-xs font-bold transition-colors ${
               copied
                 ? 'bg-status-ok text-white'
                 : 'bg-velvet text-white hover:bg-velvet-hover'
             }`}
           >
-            {copied ? <Check className="h-3.5 w-3.5" /> : <ClipboardCopy className="h-3.5 w-3.5" />}
-            {copied ? '복사됨' : '인스타 복사'}
+            {copied ? (
+              <Check className="h-3.5 w-3.5 shrink-0" />
+            ) : (
+              <ClipboardCopy className="h-3.5 w-3.5 shrink-0" />
+            )}
+            <span>{copied ? '복사됨' : '복사'}</span>
           </button>
 
           <button
             type="button"
             onClick={() => onOpenDetail(review.id)}
-            className="rounded-xl border border-subtle bg-elevated px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-canvas"
+            className="shrink-0 whitespace-nowrap rounded-xl border border-subtle bg-elevated px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-canvas"
           >
             상세 보기
           </button>

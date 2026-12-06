@@ -620,7 +620,7 @@ export function ReviewsPage() {
           </p>
           <p className="mt-1 text-xs text-secondary">
             {reviews.length === 0
-              ? '첫 관극 기록을 9단 포맷으로 작성하거나 설정에서 theater_db.json을 가져오세요.'
+              ? '첫 관극 후기를 작성하거나 설정에서 theater_db.json을 가져오세요.'
               : searchFilter.missingPhotosOnly && missingPhotoCount === 0
                 ? '사진 미첨부 후기가 모두 정리되었습니다. 전체 후기 목록으로 돌아가세요.'
                 : '검색어나 필터 조건을 완화해 다시 찾아보세요.'}
@@ -661,7 +661,7 @@ export function ReviewsPage() {
               onOpenDetail={(id) => setSelectedReviewId(id)}
               onQuickAddPhotos={handleQuickAddPhotos}
               onCopied={(title) =>
-                showToast(`‘${title}’ 인스타 포맷을 클립보드에 복사했습니다.`, 'ok')
+                showToast(`‘${title}’ 후기를 클립보드에 복사했습니다.`, 'ok')
               }
             />
           ))}
@@ -698,7 +698,7 @@ export function ReviewsPage() {
         }
         onQuickAddPhotos={handleQuickAddPhotos}
         onCopied={(title) =>
-          showToast(`‘${title}’ 인스타 포맷을 클립보드에 복사했습니다.`, 'ok')
+          showToast(`‘${title}’ 후기를 클립보드에 복사했습니다.`, 'ok')
         }
       />
 

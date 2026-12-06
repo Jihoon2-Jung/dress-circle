@@ -1,5 +1,5 @@
 import { Check, ClipboardCopy, Lock, AlertTriangle } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { copyTextToClipboard } from '@/services/formatter/clipboard';
 import {
   formatReviewForInstagram,
@@ -14,6 +14,15 @@ interface InstagramPreviewPanelProps {
 
 export function InstagramPreviewPanel({ review, onCopied }: InstagramPreviewPanelProps) {
   const [copied, setCopied] = useState(false);
+  const copiedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+    };
+  }, []);
 
   const formattedText = formatReviewForInstagram(review);
   const lengthStatus = getInstagramLengthStatus(formattedText);
@@ -23,7 +32,13 @@ export function InstagramPreviewPanel({ review, onCopied }: InstagramPreviewPane
     if (ok) {
       setCopied(true);
       onCopied?.();
-      window.setTimeout(() => setCopied(false), 1800);
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+      copiedTimerRef.current = window.setTimeout(() => {
+        setCopied(false);
+        copiedTimerRef.current = null;
+      }, 1800);
     }
   };
 
@@ -31,9 +46,9 @@ export function InstagramPreviewPanel({ review, onCopied }: InstagramPreviewPane
     <div className="flex flex-col rounded-2xl border border-subtle bg-surface shadow-card">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-subtle px-4 py-3">
         <div>
-          <h2 className="text-sm font-bold text-primary">인스타그램 실시간 미리보기</h2>
+          <h2 className="text-sm font-bold text-primary">실시간 미리보기</h2>
           <p className="mt-0.5 text-[11px] text-secondary">
-            9단 포맷 그대로 복사됩니다 (별점 없음 · 추천 → 부록 순)
+            정리된 후기 형식 그대로 복사됩니다 (별점 없음 · 추천 → 부록 순)
           </p>
         </div>
 
@@ -74,7 +89,7 @@ export function InstagramPreviewPanel({ review, onCopied }: InstagramPreviewPane
           </pre>
         ) : (
           <p className="py-8 text-center text-xs text-muted">
-            작품 제목과 비평을 입력하면 인스타그램 복사본이 실시간으로 표시됩니다.
+            작품 제목과 비평을 입력하면 복사본이 실시간으로 표시됩니다.
           </p>
         )}
       </div>
@@ -84,12 +99,12 @@ export function InstagramPreviewPanel({ review, onCopied }: InstagramPreviewPane
           type="button"
           disabled={formattedText.trim().length === 0}
           onClick={() => void handleCopy()}
-          className={`flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold text-white transition-colors disabled:opacity-45 ${
+          className={`flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl px-4 py-2.5 text-sm font-bold text-white transition-colors disabled:opacity-45 ${
             copied ? 'bg-status-ok' : 'bg-velvet hover:bg-velvet-hover'
           }`}
         >
-          {copied ? <Check className="h-4 w-4" /> : <ClipboardCopy className="h-4 w-4" />}
-          {copied ? '클립보드에 복사되었습니다!' : '인스타 포맷 복사하기'}
+          {copied ? <Check className="h-4 w-4 shrink-0" /> : <ClipboardCopy className="h-4 w-4 shrink-0" />}
+          <span>{copied ? '복사됨' : '복사'}</span>
         </button>
       </div>
     </div>

@@ -84,7 +84,7 @@ function buildFictionalSampleDatabase() {
         },
         recommendation: '본공연 각색을 거친 뒤 다시 만나보고 싶다.',
         recommendationStatus: 'not_recommended',
-        postscripts: ['부정적 감상이 많아 인스타 복사 시 해시태그는 생략 처리.'],
+        postscripts: ['부정적 감상이 많아 복사 시 해시태그는 생략 처리.'],
         hashtags: ['유리정원의초대', '아르코예술극장소극장'],
         hideHashtagsOnCopy: true,
         internalThemes: ['쇼케이스', '대화극', '아쉬움'],
@@ -160,7 +160,7 @@ export function OnboardingView() {
           <p className="mt-1.5 text-sm leading-relaxed text-secondary">
             별점 없는 나만의 연극 관극 아카이브
             <br />
-            9단 구조화 기록 · 1클릭 인스타 복사 · 맥락 추천 검색
+            구조화 관극 기록 · 1클릭 복사 · 맥락 추천 검색
           </p>
         </div>
 

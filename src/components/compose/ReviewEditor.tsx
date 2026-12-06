@@ -188,7 +188,7 @@ export function ReviewEditor({
       <section className="space-y-4 rounded-2xl border border-subtle bg-surface p-4 shadow-card sm:p-5">
         <div className="flex items-center justify-between">
           <h2 className="text-xs font-bold uppercase tracking-wider text-velvet">
-            1~4. 공연 기본 정보 (인스타 상단 헤더)
+            1~4. 공연 기본 정보 (상단 헤더)
           </h2>
           <span className="text-[11px] text-muted">별점·점수 미사용</span>
         </div>
@@ -500,7 +500,7 @@ export function ReviewEditor({
             <div className="space-y-0.5">
               <div className="flex items-center gap-1.5 text-xs font-bold text-primary">
                 <Lock className="h-3.5 w-3.5 text-status-warn" />
-                부정적 후기 — 인스타 복사 시 해시태그 생략
+                부정적 후기 — 복사 시 해시태그 생략
               </div>
               <p className="text-[11px] text-secondary">
                 켜면 복사본에서 #해시태그를 완전히 제거해 노출을 피합니다. DB 내부 검색용 태그는 유지됩니다.
@@ -509,7 +509,7 @@ export function ReviewEditor({
             <input
               type="checkbox"
               role="switch"
-              aria-label="인스타 복사 시 해시태그 생략"
+              aria-label="복사 시 해시태그 생략"
               checked={draft.hideHashtagsOnCopy}
               onChange={(e) => setField('hideHashtagsOnCopy', e.target.checked)}
               className="mt-0.5 h-5 w-5 shrink-0 accent-velvet"
@@ -574,7 +574,7 @@ export function ReviewEditor({
           {/* 내부 맥락 검색용 테마 태그 */}
           <div className="space-y-2 border-t border-subtle pt-4">
             <label htmlFor="review-theme-input" className="block text-xs font-bold text-primary">
-              내부 맥락 검색용 테마 (인스타 복사 미포함 · 앱 검색/유사작품 추천용)
+              내부 맥락 검색용 테마 (복사 미포함 · 앱 검색/유사작품 추천용)
             </label>
             <div className="flex gap-2">
               <input

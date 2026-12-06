@@ -285,7 +285,7 @@ export function ComposePage() {
         const text = formatReviewForInstagram(saved);
         const copied = await copyTextToClipboard(text);
         if (copied) {
-          showToast('후기를 저장하고 인스타 포맷을 클립보드에 복사했습니다!', 'ok');
+          showToast('후기를 저장하고 클립보드에 복사했습니다!', 'ok');
         } else {
           showToast(
             '후기는 저장되었으나 클립보드 복사에 실패했습니다. 상세 화면에서 다시 복사해 주세요.',
@@ -374,7 +374,7 @@ export function ComposePage() {
       }
       return next;
     });
-    showToast('붙여넣은 내용을 9단 입력 폼에 자동 채움했습니다.', 'ok');
+    showToast('붙여넣은 내용을 후기 입력 폼에 자동 채움했습니다.', 'ok');
   };
 
   return (
@@ -386,17 +386,17 @@ export function ComposePage() {
             {editId ? '관극 후기 수정' : '새 관극 후기 작성'}
           </h1>
           <p className="mt-0.5 text-xs text-secondary">
-            9단 구조로 정리하면 실시간으로 인스타그램 복사본이 완성됩니다.
+            항목별로 정리하면 실시간으로 복사본이 완성됩니다.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => setResetDialogOpen(true)}
-            className="inline-flex items-center gap-1 rounded-xl border border-subtle bg-surface px-3 py-2 text-xs font-semibold text-secondary hover:text-primary"
+            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-subtle bg-surface px-3 py-2 text-xs font-semibold text-secondary hover:text-primary"
           >
-            <RotateCcw className="h-3.5 w-3.5" />
+            <RotateCcw className="h-3.5 w-3.5 shrink-0" />
             초기화
           </button>
 
@@ -404,9 +404,9 @@ export function ComposePage() {
             type="button"
             disabled={saving}
             onClick={() => void handleSave(false)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-subtle bg-elevated px-3.5 py-2 text-xs font-bold text-primary hover:bg-surface disabled:opacity-50"
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-subtle bg-elevated px-3.5 py-2 text-xs font-bold text-primary hover:bg-surface disabled:opacity-50"
           >
-            <Save className="h-3.5 w-3.5" />
+            <Save className="h-3.5 w-3.5 shrink-0" />
             {saving ? '저장 중...' : '저장'}
           </button>
 
@@ -414,10 +414,14 @@ export function ComposePage() {
             type="button"
             disabled={saving}
             onClick={() => void handleSave(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-velvet px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-velvet-hover disabled:opacity-50"
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-velvet px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-velvet-hover disabled:opacity-50"
           >
-            {saving ? <Check className="h-3.5 w-3.5" /> : <ClipboardCopy className="h-3.5 w-3.5" />}
-            저장 + 인스타 복사
+            {saving ? (
+              <Check className="h-3.5 w-3.5 shrink-0" />
+            ) : (
+              <ClipboardCopy className="h-3.5 w-3.5 shrink-0" />
+            )}
+            저장 + 복사
           </button>
         </div>
       </div>
@@ -462,7 +466,7 @@ export function ComposePage() {
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-subtle bg-surface px-4 py-2.5 shadow-card">
         <div className="text-xs text-secondary">
           <span className="font-bold text-primary">AI 글 다듬기 연동:</span>{' '}
-          순서 없이 적은 메모를 AI로 다듬은 뒤 복사해 오면 9단 폼이 한 번에 채워집니다.
+          순서 없이 적은 메모를 AI로 다듬은 뒤 복사해 오면 후기 폼이 한 번에 채워집니다.
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -494,7 +498,7 @@ export function ComposePage() {
           }`}
         >
           <PenSquare className="h-3.5 w-3.5" />
-          9단 후기 작성
+          후기 작성
         </button>
         <button
           type="button"
@@ -504,7 +508,7 @@ export function ComposePage() {
           }`}
         >
           <Eye className="h-3.5 w-3.5" />
-          인스타 미리보기
+          미리보기
         </button>
       </div>
 
@@ -529,7 +533,7 @@ export function ComposePage() {
         >
           <InstagramPreviewPanel
             review={formattable}
-            onCopied={() => showToast('인스타 포맷을 클립보드에 복사했습니다.', 'ok')}
+            onCopied={() => showToast('후기를 클립보드에 복사했습니다.', 'ok')}
           />
         </div>
       </div>

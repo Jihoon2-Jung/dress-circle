@@ -111,13 +111,14 @@ describe('UI 컴포넌트 통합 테스트 (ComposePage & ReviewsPage)', () => {
     expect(textBeforeToggle).toContain('+ 프로그램북 추천.\n#무대위의침묵 #대학로예시홀');
 
     // 부정적 후기 해시태그 생략 스위치 ON
-    const hideSwitch = screen.getByRole('switch', { name: /인스타 복사 시 해시태그 생략/ });
+    const hideSwitch = screen.getByRole('switch', { name: /복사 시 해시태그 생략/ });
     await user.click(hideSwitch);
 
     expect(preview.textContent).not.toContain('#무대위의침묵');
     expect(preview.textContent).toContain('+ 프로그램북 추천.');
 
-    // 별점·점수 입력 UI가 전혀 존재하지 않는지 확인
+    // UI에 '9단' 문구 및 별점·점수 입력 UI가 노출되지 않는지 확인
+    expect(screen.queryByText(/9단/)).not.toBeInTheDocument();
     expect(screen.queryByRole('slider')).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/별점|평점|점수/)).not.toBeInTheDocument();
     expect(preview.textContent).not.toContain('★');
@@ -142,6 +143,13 @@ describe('UI 컴포넌트 통합 테스트 (ComposePage & ReviewsPage)', () => {
       expect(screen.getByText('조씨 고아, 복수의 씨앗')).toBeInTheDocument();
       expect(screen.queryByText('어둠 속의 빛')).not.toBeInTheDocument();
     });
+
+    // 카드 하단 '복사' 버튼: '인스타 복사' 대신 '복사' 표시, 줄바꿈 방지(whitespace-nowrap · shrink-0 · 고정 min-w)
+    const copyBtn = screen.getByRole('button', { name: '복사' });
+    expect(copyBtn.className).toContain('whitespace-nowrap');
+    expect(copyBtn.className).toContain('shrink-0');
+    expect(copyBtn.className).toContain('min-w-[82px]');
+    expect(screen.queryByRole('button', { name: /인스타 복사/ })).not.toBeInTheDocument();
 
     // 상세 시트 열기
     await user.click(screen.getByRole('button', { name: '상세 보기' }));

@@ -18,7 +18,7 @@ interface SmartPasteModalProps {
 const MODE_LABELS: Record<SmartPasteMode, string> = {
   json: 'AI 구조화 JSON 인식 (100% 정밀 매핑)',
   labeled: '라벨 섹션 형식 인식',
-  instagram_text: '일반 인스타 9단 텍스트 스마트 분해',
+  instagram_text: '일반 후기 텍스트 스마트 분해',
 };
 
 export function SmartPasteModal({ open, onClose, onApply }: SmartPasteModalProps) {
@@ -73,7 +73,7 @@ export function SmartPasteModal({ open, onClose, onApply }: SmartPasteModalProps
       open={open}
       onClose={onClose}
       title="AI 글 붙여넣기 자동 채움"
-      subtitle="AI가 다듬어 준 JSON 또는 인스타 완성 글을 붙여넣으면 9단 폼이 자동으로 채워집니다"
+      subtitle="AI가 다듬어 준 JSON 또는 완성된 후기 글을 붙여넣으면 입력 폼이 자동으로 채워집니다"
       maxWidthClass="md:max-w-2xl"
       footer={
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -153,7 +153,7 @@ export function SmartPasteModal({ open, onClose, onApply }: SmartPasteModalProps
           value={rawText}
           onChange={(e) => setRawText(e.target.value)}
           aria-label="붙여넣기 입력 영역"
-          placeholder={`여기에 아래 중 하나를 붙여넣으세요:\n1) 'AI 다듬기용 프롬프트 복사'를 통해 AI가 생성한 JSON 응답\n2) 이미 완성된 인스타 관극 후기 텍스트`}
+          placeholder={`여기에 아래 중 하나를 붙여넣으세요:\n1) 'AI 다듬기용 프롬프트 복사'를 통해 AI가 생성한 JSON 응답\n2) 이미 완성된 관극 후기 텍스트`}
           className="w-full rounded-2xl border border-subtle bg-elevated/60 p-3.5 font-mono text-base leading-relaxed text-primary placeholder:font-sans placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none sm:text-xs"
         />
 

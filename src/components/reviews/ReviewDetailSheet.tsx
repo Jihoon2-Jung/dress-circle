@@ -8,7 +8,7 @@ import {
   Pencil,
   Trash2,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { BottomSheet } from '@/components/common/BottomSheet';
 import { PhotoLightbox, ReviewPhotoThumb } from '@/components/common/PhotoLightbox';
 import { SimilarReviewsPanel } from '@/components/reviews/SimilarReviewsPanel';
@@ -59,6 +59,23 @@ export function ReviewDetailSheet({
 }: ReviewDetailSheetProps) {
   const [lightboxFileId, setLightboxFileId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const copiedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setCopied(false);
+    if (copiedTimerRef.current !== null) {
+      window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = null;
+    }
+  }, [review?.id]);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+    };
+  }, []);
 
   const rewatchTimeline = useMemo(() => {
     if (!review) return [];
@@ -78,7 +95,13 @@ export function ReviewDetailSheet({
     if (ok) {
       setCopied(true);
       onCopied?.(review.title);
-      window.setTimeout(() => setCopied(false), 1800);
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+      copiedTimerRef.current = window.setTimeout(() => {
+        setCopied(false);
+        copiedTimerRef.current = null;
+      }, 1800);
     }
   };
 
@@ -91,39 +114,39 @@ export function ReviewDetailSheet({
         subtitle={`${formatDisplayWatchMeta(review, maskPersonalCode)} · ${review.venue}`}
         maxWidthClass="md:max-w-2xl"
         footer={
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => onRequestDelete(review)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-status-danger/30 bg-status-danger/10 px-3 py-2 text-xs font-bold text-status-danger hover:bg-status-danger/20"
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-status-danger/30 bg-status-danger/10 px-3 py-2 text-xs font-bold text-status-danger hover:bg-status-danger/20"
             >
-              <Trash2 className="h-3.5 w-3.5" />
+              <Trash2 className="h-3.5 w-3.5 shrink-0" />
               삭제
             </button>
 
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2">
               <button
                 type="button"
                 onClick={() => onEdit(review.id)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-subtle bg-elevated px-3.5 py-2 text-xs font-bold text-primary hover:bg-canvas"
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-subtle bg-elevated px-3.5 py-2 text-xs font-bold text-primary hover:bg-canvas"
               >
-                <Pencil className="h-3.5 w-3.5" />
+                <Pencil className="h-3.5 w-3.5 shrink-0" />
                 수정
               </button>
 
               <button
                 type="button"
                 onClick={() => void handleCopy()}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white transition-colors ${
+                className={`inline-flex min-w-[92px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-4 py-2 text-xs font-bold text-white transition-colors ${
                   copied ? 'bg-status-ok' : 'bg-velvet hover:bg-velvet-hover'
                 }`}
               >
                 {copied ? (
-                  <Check className="h-3.5 w-3.5" />
+                  <Check className="h-3.5 w-3.5 shrink-0" />
                 ) : (
-                  <ClipboardCopy className="h-3.5 w-3.5" />
+                  <ClipboardCopy className="h-3.5 w-3.5 shrink-0" />
                 )}
-                {copied ? '복사 완료!' : '인스타 포맷 복사'}
+                <span>{copied ? '복사됨' : '복사'}</span>
               </button>
             </div>
           </div>
@@ -316,7 +339,7 @@ export function ReviewDetailSheet({
               {review.hideHashtagsOnCopy && (
                 <div className="flex items-center gap-1.5 rounded-xl bg-status-warn/10 px-3 py-2 text-xs font-semibold text-status-warn">
                   <Lock className="h-3.5 w-3.5 shrink-0" />
-                  인스타 복사 시 해시태그 생략 ON (아래 태그는 앱 내부 검색용으로만 유지)
+                  복사 시 해시태그 생략 ON (아래 태그는 앱 내부 검색용으로만 유지)
                 </div>
               )}
 
