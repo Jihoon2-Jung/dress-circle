@@ -11,7 +11,7 @@ export interface ParsedReviewImportResult {
   warnings: string[];
 }
 
-export const SINGLE_REVIEW_AI_PROMPT = `당신은 연극 관극 후기 아카이브(JH Dress Circle)의 편집 도우미입니다.
+export const SINGLE_REVIEW_AI_PROMPT = `당신은 연극 관극 후기 아카이브(Dress Circle)의 편집 도우미입니다.
 아래 내가 순서 없이 적은 관극 메모/감상을 읽고, 내 어조와 괄호 메모는 살리되 문장을 매끄럽게 다듬어 아래 JSON 객체 1개로만 응답하세요.
 
 [절대 준수 규칙]

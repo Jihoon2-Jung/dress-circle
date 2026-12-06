@@ -98,7 +98,7 @@ export function AppShell({ children }: AppShellProps) {
           </div>
           <div className="min-w-0">
             <h1 className="truncate font-serif text-base font-bold tracking-tight text-primary">
-              JH Dress Circle
+              Dress Circle
             </h1>
             <p className="tabular-nums text-[11px] text-secondary">관극 아카이브 · {reviewCount}편</p>
           </div>
@@ -125,8 +125,7 @@ export function AppShell({ children }: AppShellProps) {
         </nav>
 
         <div className="border-t border-subtle p-4 text-[11px] leading-relaxed text-muted">
-          <p className="font-semibold text-secondary">별점 없는 관극 기록</p>
-          <p className="mt-0.5">Google Drive 개인 소유 · 오프라인 즉시 검색</p>
+          <p className="font-serif font-semibold text-secondary">Dress Circle by JH</p>
         </div>
       </aside>
 

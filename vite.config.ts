@@ -40,9 +40,9 @@ export default defineConfig(({ mode }) => {
                 'icons/apple-touch-icon.png',
               ],
               manifest: {
-                name: 'JH Dress Circle',
+                name: 'Dress Circle',
                 short_name: 'Dress Circle',
-                description: '개인 연극·공연 관극 후기 아카이브 & 인스타그램 9단 포맷 발행 앱',
+                description: '개인 연극·공연 관극 후기 아카이브 앱',
                 theme_color: '#6B1D2F',
                 background_color: '#101013',
                 display: 'standalone',

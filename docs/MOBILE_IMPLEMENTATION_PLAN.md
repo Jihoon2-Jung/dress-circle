@@ -16,7 +16,7 @@
 | :--- | :--- | :--- |
 | **앱 프레임워크** | **Capacitor 8** (단일 Git 저장소 `dress-circle`, Minimum iOS **15.0+**) | 웹·iOS 공통 `src/` 코드 95%+ 공유 |
 | **앱 식별자 (App ID)** | **`com.jihoon.dresscircle`** | `capacitor.config.ts` `appId`, `Info.plist` Bundle ID, Google Cloud iOS OAuth 클라이언트 일치 |
-| **앱 표시 이름** | **`JH Dress Circle`** | `CFBundleDisplayName` 및 `capacitor.config.ts` `appName` 동일 |
+| **앱 표시 이름** | **`Dress Circle`** | `CFBundleDisplayName` 및 `capacitor.config.ts` `appName` 동일 |
 | **플랫폼 범위 (A1)** | **iOS 전용 스캐폴딩(`ios/`) + `src/` 공통 브릿지 Android 선행 호환** | `android/` 폴더 및 `@capacitor/android` 패키지는 1차에서 미생성/미설치, 추후 Windows PC 확장 용이 |
 | **관극 사진 첨부 (A2)** | **앨범 다중 선택 전용** (`@capacitor/camera@8.2+` `Camera.chooseFromGallery()`) | 직접 촬영 UI 제외; 레거시 `pickImages()`/`.limited` 버그 회피 + 1탭 `PHPickerViewController` 최대 10장·1024px 1차 다운샘플링 |
 | **클립보드 브릿지** | **`@capacitor/clipboard`** (`UIPasteboard` 네이티브 분기) | 비동기 `addReview()` 후 인스타 복사 및 `SmartPasteModal` 붙여넣기 읽기 100% 안정 보장 |
@@ -71,7 +71,7 @@ flowchart TD
 | `workers/embedding-proxy/wrangler.toml` | 수정 | `ALLOWED_ORIGINS`에 `capacitor://localhost,https://localhost` 추가 (실제 Cloudflare 환경변수 동시 갱신) |
 | `package.json` | 수정 | Capacitor 8 코어·iOS·플러그인(`app`, `status-bar`, `filesystem`, `share`, `clipboard`, `camera`) 및 `cap:sync:ios`, `cap:open:ios` 추가 |
 | `.gitattributes` | 신규 | Mac/Windows 간 `*.swift`, `*.plist`, `*.pbxproj`, `*.sh`, `gradlew` 줄바꿈(LF) 및 바이너리 규칙 고정 |
-| `capacitor.config.ts` | 신규 | `appId: 'com.jihoon.dresscircle'`, `appName: 'JH Dress Circle'`, `zoomEnabled: false`, `contentInset: 'never'`, `StatusBar`/`SystemBars` 설정 |
+| `capacitor.config.ts` | 신규 | `appId: 'com.jihoon.dresscircle'`, `appName: 'Dress Circle'`, `zoomEnabled: false`, `contentInset: 'never'`, `StatusBar`/`SystemBars` 설정 |
 | `tsconfig.json` | 수정 | `include` 배열에 `"capacitor.config.ts"` 추가 (`npm run typecheck` 시 설정 파일 타입 검증) |
 | `src/plugins/googleDriveAuth.ts` | 신규 | `registerPlugin<GoogleDriveAuthPlugin>('GoogleDriveAuth')` TypeScript 브릿지 정의 |
 | `src/services/auth/nativeGoogleAuthAdapter.ts` | 신규 | `GoogleDriveAuth` 래핑, 50분 기본 TTL + 2분 버퍼, Single-Flight 갱신 잠금, `sessionGeneration`, `getAccessToken`·`restoreSession` `NETWORK_ERROR` 오프라인 세션 보존 |

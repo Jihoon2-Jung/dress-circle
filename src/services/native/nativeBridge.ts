@@ -74,7 +74,7 @@ export async function exportJsonWithNativeShare(
     });
 
     await Share.share({
-      title: 'JH Dress Circle 관극 백업 내보내기',
+      title: 'Dress Circle 관극 백업 내보내기',
       url: uri,
       dialogTitle: 'theater_db.json 내보내기',
     });

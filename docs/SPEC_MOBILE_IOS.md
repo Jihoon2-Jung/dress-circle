@@ -13,7 +13,7 @@
 | 항목 | 확정 값 |
 | :--- | :--- |
 | **App ID (Bundle ID)** | `com.jihoon.dresscircle` |
-| **App Name / Display Name** | `JH Dress Circle` |
+| **App Name / Display Name** | `Dress Circle` |
 | **프레임워크** | Capacitor 8 (`@capacitor/*` v8.x 동일 메이저 버전 정렬, Minimum **iOS 15.0+**) |
 | **iOS 의존성 관리** | **Swift Package Manager 전용** (`CapApp-SPM` 자동 관리 + 서드파티 `GoogleSignIn-iOS`는 `project.pbxproj` 전용 등록) — CocoaPods 설치 금지 |
 | **네이티브 Google 인증** | 경량 커스텀 로컬 플러그인 `GoogleDriveAuth` + `GoogleSignIn-iOS` (`upToNextMajorVersion` `10.0.0`) |
@@ -119,7 +119,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.jihoon.dresscircle',
-  appName: 'JH Dress Circle',
+  appName: 'Dress Circle',
   webDir: 'dist',
   zoomEnabled: false,
   server: {
@@ -628,7 +628,7 @@ export async function exportJsonWithNativeShare(
     });
 
     await Share.share({
-      title: 'JH Dress Circle 관극 백업 내보내기',
+      title: 'Dress Circle 관극 백업 내보내기',
       url: uri,
       dialogTitle: 'theater_db.json 내보내기',
     });
@@ -1656,7 +1656,7 @@ class DressCircleViewController: CAPBridgeViewController {
 | :--- | :--- |
 | `CFBundleDevelopmentRegion` | `ko` |
 | `CFBundleLocalizations` | `<array><string>ko</string><string>en</string></array>` |
-| `CFBundleDisplayName` | `JH Dress Circle` |
+| `CFBundleDisplayName` | `Dress Circle` |
 | `GIDClientID` | `$(GOOGLE_IOS_CLIENT_ID)` |
 | `CFBundleURLTypes` | `CFBundleTypeRole = Editor`, `CFBundleURLSchemes = ["$(GOOGLE_IOS_REVERSED_CLIENT_ID)"]` |
 | `NSCameraUsageDescription` | `관극 사진 첨부 모듈 호환성을 위해 카메라 접근 권한 설명이 포함됩니다.` *(iOS `@capacitor/camera@8` 필수 검증 키 — 미등록 시 앨범 선택도 즉시 reject됨!)* |

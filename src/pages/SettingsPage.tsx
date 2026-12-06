@@ -481,7 +481,7 @@ export function SettingsPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-sm font-bold text-primary">
                   {storageMode === 'google_drive'
-                    ? 'Google Drive 동기화 (JH_Dress_Circle/)'
+                    ? 'Google Drive 동기화'
                     : nativeAuth
                       ? '로컬 테스트 모드 (기기 로컬 저장소)'
                       : '로컬 테스트 모드 (브라우저 IndexedDB)'}
@@ -785,7 +785,7 @@ export function SettingsPage() {
               type="url"
               value={workerUrlInput}
               onChange={(e) => setWorkerUrlInput(e.target.value)}
-              placeholder="https://jh-dress-circle-embed.your-sub.workers.dev"
+              placeholder="https://dress-circle-embed.your-sub.workers.dev"
               className="w-full rounded-xl border border-subtle bg-elevated/60 px-3.5 py-2 text-base text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none sm:text-xs"
             />
           </div>

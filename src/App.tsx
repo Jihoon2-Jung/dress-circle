@@ -17,10 +17,10 @@ function AppRoutes() {
       <div className="flex min-h-dvh flex-col items-center justify-center bg-canvas text-primary">
         <img
           src={`${import.meta.env.BASE_URL}favicon.svg`}
-          alt="JH Dress Circle"
+          alt="Dress Circle"
           className="h-14 w-14 animate-pulse rounded-2xl"
         />
-        <p className="mt-3 font-serif text-sm font-bold text-secondary">JH Dress Circle</p>
+        <p className="mt-3 font-serif text-sm font-bold text-secondary">Dress Circle</p>
       </div>
     );
   }

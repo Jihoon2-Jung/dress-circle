@@ -155,7 +155,7 @@ export function OnboardingView() {
             <Theater className="h-8 w-8" />
           </div>
           <h1 className="mt-4 font-serif text-2xl font-bold tracking-tight text-primary">
-            JH Dress Circle
+            Dress Circle
           </h1>
           <p className="mt-1.5 text-sm leading-relaxed text-secondary">
             별점 없는 나만의 연극 관극 아카이브
@@ -178,7 +178,7 @@ export function OnboardingView() {
             className="flex w-full items-center justify-center gap-2 rounded-2xl bg-velvet px-5 py-3.5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-velvet-hover disabled:opacity-50"
           >
             <Cloud className="h-4 w-4" />
-            Google Drive로 시작하기 (JH_Dress_Circle)
+            Google Drive로 시작하기
           </button>
           {!googleReady && (
             <p className="px-1 text-center text-[11px] text-muted">
@@ -237,11 +237,9 @@ export function OnboardingView() {
         <div className="rounded-2xl bg-elevated/60 p-3.5 text-[11px] leading-relaxed text-secondary">
           <p className="font-bold text-primary">서버 비용 0원 · 데이터 완전 소유</p>
           <p className="mt-1">
-            모든 후기와 사진은 본인 Google Drive(
-            <code className="rounded bg-surface px-1 py-0.5 font-mono text-[10px]">
-              JH_Dress_Circle/
-            </code>
-            ) 및 {nativeAuth ? '기기 로컬 저장소' : '브라우저 IndexedDB'}에만 저장되며, Cloudflare Workers AI 프록시는 무상태로 벡터 계산만 수행합니다.
+            모든 후기와 사진은 본인 Google Drive 및{' '}
+            {nativeAuth ? '기기 로컬 저장소' : '브라우저 IndexedDB'}에만 저장되며, Cloudflare
+            Workers AI 프록시는 무상태로 벡터 계산만 수행합니다.
           </p>
         </div>
       </div>

@@ -197,7 +197,7 @@ export const theaterReviewSchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: [forbidden],
-        message: `별점·점수 필드('${forbidden}')는 JH Dress Circle 도메인 정책상 허용되지 않습니다.`,
+        message: `별점·점수 필드('${forbidden}')는 Dress Circle 도메인 정책상 허용되지 않습니다.`,
       });
     }
   })

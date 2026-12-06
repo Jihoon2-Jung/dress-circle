@@ -666,7 +666,7 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
         });
         lastRemoteSyncCheckAt = Date.now();
         await persistLocalSnapshot();
-        get().showToast('Google Drive(JH_Dress_Circle) 저장소를 생성하고 연결했습니다.', 'ok');
+        get().showToast('Google Drive 저장소를 생성하고 연결했습니다.', 'ok');
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Google Drive 연결 중 오류가 발생했습니다.';
         set({
