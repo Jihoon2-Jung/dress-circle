@@ -140,14 +140,12 @@
   * **N차 재관람 작품:** 부제(` - `, `:`, 괄호) 및 띄어쓰기 변형 제목을 정규화(`normalizePlayTitleKey`)해 동일 작품으로 통합하고, 카드 클릭 시 자유 검색어가 아닌 **전용 작품명 필터(`titleGroupKey`)**로 해당 작품 회차만 정밀 필터링한다. 카드 내부의 개별 날짜 칩 클릭 시 `/?review=<id>`로 해당 후기 상세 시트를 바로 연다.
 
 ### 4.4 탭 4: 설정 및 AI 검색 관리 (`SettingsPage`)
-1. **Google Drive 동기화 / 로컬 테스트 모드 전환 / 수동 백업 & 스냅샷 복원**
-2. **JSON 데이터 내보내기 / 가져오기 (덮어쓰기 및 신규 일괄 병합 지원)** 및 **인스타 이관 사진 번들(`photo_bundle/`) 일괄 업로드** (`bundle:<filename>` 마커를 Google Drive `photos/` 실제 `fileId`로 자동 업로드·치환)
-3. **공연장 표기 일괄 정리 · 병합 (`detectVenueMergeCandidates` + `renameVenuesBulk`):** 띄어쓰기·외래어(`씨어터/시어터`) 중복과 세부 홀 미기재 혼재 후보를 자동 탐지해 1클릭으로 실제 DB `venue`를 일괄 통일하거나, 임의 공연장을 수동 선택해 다른 표기로 일괄 병합한다.
-4. **맥락 추천 검색 설정 (Cloudflare Workers AI)**
-   * Worker 엔드포인트 URL 저장 (`https://your-worker.workers.dev/embed`), 선택적 `X-App-Client-Key` 기기 로컬(`localStorage`) 분리 보관(입력값 보기/숨기기 토글, Cloudflare 대시보드 바로가기 링크 및 Secret 재설정 경로 안내 포함), 연결 상태 테스트 버튼 (`Test @cf/baai/bge-m3`).
-   * **임베딩 인덱스 상태 표시:** `전체 N건 중 M건 임베딩 완료 (미생성·변경 K건)`.
-   * **`🔄 미생성/변경분 임베딩 일괄 갱신` 버튼:** 초기 이관 직후 또는 오프라인 작성 후 한 번에 벡터를 생성해 Drive(`theater_embeddings.json`)에 저장.
-5. **중복/정합성 점검 도구:** 동일 날짜+작품 중복 확인, 미임베딩 목록 확인, **사진 미첨부 후기 편수 확인 및 `사진 없는 후기 모아보기` 바로가기**.
+1. **Google Drive 동기화 / 로컬 테스트 모드 전환 / 수동 백업 & 스냅샷 복원** *(상단 상시 노출)*
+2. **접이식 관리 섹션 4종 (기본 접힘 · 헤더 클릭으로 펼치기/접기 + 우측 요약 배지 표시):**
+   * **데이터 가져오기 · 내보내기 & 사진 번들:** JSON 덮어쓰기/신규 일괄 병합, 네이티브 공유 시트/파일 내보내기, 인스타 이관 사진 번들(`photo_bundle/`) 일괄 업로드 (`bundle:<filename>` 마커 → Google Drive `photos/` 실제 `fileId` 자동 치환).
+   * **맥락 추천 검색 설정 (Cloudflare Workers AI):** Worker 엔드포인트 URL 저장, 선택적 `X-App-Client-Key` 기기 로컬(`localStorage`) 분리 보관(입력값 보기/숨기기, Cloudflare 대시보드 링크 및 Secret 재설정 안내), 연결 테스트(`Test @cf/baai/bge-m3`), 임베딩 인덱스 현황 및 `미생성/변경분 임베딩 일괄 갱신`.
+   * **공연장 표기 일괄 정리 · 병합 (`detectVenueMergeCandidates` + `renameVenuesBulk`):** 띄어쓰기·외래어(`씨어터/시어터`) 중복과 세부 홀 미기재 혼재 후보 자동 탐지·1클릭 통일 및 임의 공연장 수동 일괄 병합.
+   * **중복 · 정합성 점검:** 동일 날짜+작품 중복 확인, 미임베딩 목록 확인, **사진 미첨부 후기 편수 확인 및 `사진 없는 후기 모아보기` 바로가기**.
 
 ---
 

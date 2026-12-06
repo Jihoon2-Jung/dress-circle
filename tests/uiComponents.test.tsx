@@ -462,6 +462,28 @@ describe('UI 컴포넌트 통합 테스트 (ComposePage & ReviewsPage)', () => {
       </MemoryRouter>,
     );
 
+    // 4개 설정 섹션이 기본 접힘 상태인지 확인
+    const dataTransferToggle = screen.getByRole('button', {
+      name: /데이터 가져오기 · 내보내기/,
+    });
+    const semanticToggle = screen.getByRole('button', {
+      name: /맥락 추천 검색 설정/,
+    });
+    const venueMergeToggle = screen.getByRole('button', {
+      name: /공연장 표기 일괄 정리 · 병합/,
+    });
+    const integrityToggle = screen.getByRole('button', {
+      name: /중복 · 정합성 점검/,
+    });
+    expect(dataTransferToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(semanticToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(venueMergeToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(integrityToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('띄어쓰기·표기 중복')).not.toBeInTheDocument();
+
+    // 공연장 표기 정리·병합 섹션을 펼친 뒤 1클릭 일괄 병합 실행
+    await user.click(venueMergeToggle);
+    expect(venueMergeToggle).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByText('띄어쓰기·표기 중복')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '표기 통일 실행' }));
     const confirmDialog = screen.getByRole('dialog');
@@ -471,6 +493,10 @@ describe('UI 컴포넌트 통합 테스트 (ComposePage & ReviewsPage)', () => {
       const venues = useTheaterStore.getState().db?.reviews.map((r) => r.venue) ?? [];
       expect(venues.every((v) => v === '경기아트센터 소극장')).toBe(true);
     });
+
+    // 다시 접으면 본문이 숨겨지는지 확인
+    await user.click(venueMergeToggle);
+    expect(venueMergeToggle).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('사진 없는 후기 알림 배너·필터·카드/상세 바로 올리기 유도가 동작하고 업로드 후 배너가 사라진다', async () => {

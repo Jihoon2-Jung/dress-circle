@@ -2,6 +2,7 @@ import {
   AlertTriangle,
   Building2,
   CheckCircle2,
+  ChevronDown,
   Cloud,
   Database,
   Download,
@@ -107,6 +108,20 @@ export function SettingsPage() {
   const [signOutDialogOpen, setSignOutDialogOpen] = useState(false);
   const [driveSwitchDialogOpen, setDriveSwitchDialogOpen] = useState(false);
   const [switchingDrive, setSwitchingDrive] = useState(false);
+
+  // 접기/펼치기 가능한 설정 섹션 (기본 모두 접힘)
+  type CollapsibleSectionKey = 'dataTransfer' | 'semanticSearch' | 'venueMerge' | 'integrity';
+  const [expandedSections, setExpandedSections] = useState<
+    Record<CollapsibleSectionKey, boolean>
+  >({
+    dataTransfer: false,
+    semanticSearch: false,
+    venueMerge: false,
+    integrity: false,
+  });
+  const toggleSection = (key: CollapsibleSectionKey) => {
+    setExpandedSections((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
 
   // 공연장 일괄 정리 상태 (1-A)
   const venueCandidates = useMemo(() => detectVenueMergeCandidates(reviews), [reviews]);
@@ -606,13 +621,34 @@ export function SettingsPage() {
         </div>
       </section>
 
-      {/* 2. JSON Import/Export & 인스타 사진 번들 일괄 업로드 */}
-      <section className="space-y-4 rounded-2xl border border-subtle bg-surface p-5 shadow-card">
-        <div className="flex items-center gap-2">
-          <Database className="h-5 w-5 text-velvet" />
-          <h2 className="text-sm font-bold text-primary">데이터 가져오기 · 내보내기 & 사진 번들</h2>
-        </div>
+      {/* 2. JSON Import/Export & 인스타 사진 번들 일괄 업로드 (기본 접힘) */}
+      <section className="overflow-hidden rounded-2xl border border-subtle bg-surface shadow-card">
+        <button
+          type="button"
+          aria-expanded={expandedSections.dataTransfer}
+          onClick={() => toggleSection('dataTransfer')}
+          className="flex w-full items-center justify-between gap-3 p-5 text-left transition-colors hover:bg-elevated/40"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <Database className="h-5 w-5 shrink-0 text-velvet" />
+            <h2 className="text-sm font-bold text-primary">데이터 가져오기 · 내보내기 &amp; 사진 번들</h2>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            {integrityReport.pendingBundlePhotos > 0 && (
+              <span className="rounded-full bg-status-warn/15 px-2.5 py-0.5 text-[11px] font-bold tabular-nums text-status-warn">
+                대기 {integrityReport.pendingBundlePhotos}장
+              </span>
+            )}
+            <ChevronDown
+              className={`h-4 w-4 text-secondary transition-transform duration-200 ${
+                expandedSections.dataTransfer ? 'rotate-180' : ''
+              }`}
+            />
+          </div>
+        </button>
 
+        {expandedSections.dataTransfer && (
+          <div className="space-y-4 border-t border-subtle px-5 pb-5 pt-4">
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-2.5 rounded-xl border border-subtle bg-canvas/60 p-4">
             <h3 className="text-xs font-bold text-primary">theater_db.json 가져오기</h3>
@@ -759,22 +795,53 @@ export function SettingsPage() {
             }}
           />
         </div>
+          </div>
+        )}
       </section>
 
-      {/* 3. Cloudflare Workers AI (@cf/baai/bge-m3) 맥락 검색 관리 */}
-      <section className="space-y-4 rounded-2xl border border-subtle bg-surface p-5 shadow-card">
-        <div className="flex items-center gap-2">
-          <Sparkles className="h-5 w-5 text-spotlight" />
-          <div>
-            <h2 className="text-sm font-bold text-primary">
-              맥락 추천 검색 설정 (Cloudflare Workers AI · bge-m3)
-            </h2>
-            <p className="text-[11px] text-secondary">
-              무상태(Zero-Storage) 프록시 URL을 연결하면 문장형 검색과 유사 관극 추천이 활성화됩니다.
-            </p>
+      {/* 3. Cloudflare Workers AI (@cf/baai/bge-m3) 맥락 검색 관리 (기본 접힘) */}
+      <section className="overflow-hidden rounded-2xl border border-subtle bg-surface shadow-card">
+        <button
+          type="button"
+          aria-expanded={expandedSections.semanticSearch}
+          onClick={() => toggleSection('semanticSearch')}
+          className="flex w-full items-center justify-between gap-3 p-5 text-left transition-colors hover:bg-elevated/40"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <Sparkles className="h-5 w-5 shrink-0 text-spotlight" />
+            <div className="min-w-0">
+              <h2 className="text-sm font-bold text-primary">
+                맥락 추천 검색 설정 (Cloudflare Workers AI · bge-m3)
+              </h2>
+              <p className="text-[11px] text-secondary">
+                무상태(Zero-Storage) 프록시 URL을 연결하면 문장형 검색과 유사 관극 추천이 활성화됩니다.
+              </p>
+            </div>
           </div>
-        </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold tabular-nums ${
+                !workerUrlInput.trim()
+                  ? 'bg-elevated text-secondary'
+                  : embeddingStats.staleOrMissingIds.length > 0
+                    ? 'bg-status-warn/15 text-status-warn'
+                    : 'bg-status-ok/15 text-status-ok'
+              }`}
+            >
+              {!workerUrlInput.trim()
+                ? '미설정'
+                : `${embeddingStats.synced}/${embeddingStats.total}`}
+            </span>
+            <ChevronDown
+              className={`h-4 w-4 text-secondary transition-transform duration-200 ${
+                expandedSections.semanticSearch ? 'rotate-180' : ''
+              }`}
+            />
+          </div>
+        </button>
 
+        {expandedSections.semanticSearch && (
+          <div className="space-y-4 border-t border-subtle px-5 pb-5 pt-4">
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
             <label htmlFor="worker-url" className="block text-xs font-bold text-primary">
@@ -965,25 +1032,47 @@ export function SettingsPage() {
             </div>
           )}
         </div>
+          </div>
+        )}
       </section>
 
-      {/* 4. 공연장 표기 일괄 정리 · 병합 (1-A) */}
-      <section className="space-y-4 rounded-2xl border border-subtle bg-surface p-5 shadow-card">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Building2 className="h-5 w-5 text-velvet" />
-            <div>
+      {/* 4. 공연장 표기 일괄 정리 · 병합 (1-A, 기본 접힘) */}
+      <section className="overflow-hidden rounded-2xl border border-subtle bg-surface shadow-card">
+        <button
+          type="button"
+          aria-expanded={expandedSections.venueMerge}
+          onClick={() => toggleSection('venueMerge')}
+          className="flex w-full items-center justify-between gap-3 p-5 text-left transition-colors hover:bg-elevated/40"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <Building2 className="h-5 w-5 shrink-0 text-velvet" />
+            <div className="min-w-0">
               <h2 className="text-sm font-bold text-primary">공연장 표기 일괄 정리 · 병합</h2>
               <p className="text-[11px] text-secondary">
                 띄어쓰기·외래어(씨어터/시어터) 차이나 세부 홀 미기재 표기를 실제 데이터에서 한 번에 통일합니다.
               </p>
             </div>
           </div>
-          <span className="rounded-full bg-elevated px-2.5 py-1 text-[11px] font-bold tabular-nums text-secondary">
-            감지된 후보 {venueCandidates.length}건
-          </span>
-        </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold tabular-nums ${
+                venueCandidates.length > 0
+                  ? 'bg-status-warn/15 text-status-warn'
+                  : 'bg-elevated text-secondary'
+              }`}
+            >
+              후보 {venueCandidates.length}건
+            </span>
+            <ChevronDown
+              className={`h-4 w-4 text-secondary transition-transform duration-200 ${
+                expandedSections.venueMerge ? 'rotate-180' : ''
+              }`}
+            />
+          </div>
+        </button>
 
+        {expandedSections.venueMerge && (
+          <div className="space-y-4 border-t border-subtle px-5 pb-5 pt-4">
         {venueCandidates.length === 0 ? (
           <p className="rounded-xl border border-subtle bg-canvas/60 px-4 py-3 text-xs text-status-ok">
             자동 감지된 띄어쓰기 중복이나 미기재 혼재 공연장이 없습니다.
@@ -1112,15 +1201,44 @@ export function SettingsPage() {
             </button>
           </div>
         </div>
+          </div>
+        )}
       </section>
 
-      {/* 5. 중복 / 정합성 점검 도구 */}
-      <section className="space-y-3 rounded-2xl border border-subtle bg-surface p-5 shadow-card">
-        <div className="flex items-center gap-2">
-          <ShieldCheck className="h-5 w-5 text-status-ok" />
-          <h2 className="text-sm font-bold text-primary">중복 · 정합성 점검</h2>
-        </div>
+      {/* 5. 중복 / 정합성 점검 도구 (기본 접힘) */}
+      <section className="overflow-hidden rounded-2xl border border-subtle bg-surface shadow-card">
+        <button
+          type="button"
+          aria-expanded={expandedSections.integrity}
+          onClick={() => toggleSection('integrity')}
+          className="flex w-full items-center justify-between gap-3 p-5 text-left transition-colors hover:bg-elevated/40"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <ShieldCheck className="h-5 w-5 shrink-0 text-status-ok" />
+            <h2 className="text-sm font-bold text-primary">중복 · 정합성 점검</h2>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            {integrityReport.duplicates.length === 0 &&
+            embeddingStats.staleOrMissingIds.length === 0 &&
+            integrityReport.missingPhotoCount === 0 ? (
+              <span className="rounded-full bg-status-ok/15 px-2.5 py-0.5 text-[11px] font-bold text-status-ok">
+                정상
+              </span>
+            ) : (
+              <span className="rounded-full bg-status-warn/15 px-2.5 py-0.5 text-[11px] font-bold text-status-warn">
+                확인 필요
+              </span>
+            )}
+            <ChevronDown
+              className={`h-4 w-4 text-secondary transition-transform duration-200 ${
+                expandedSections.integrity ? 'rotate-180' : ''
+              }`}
+            />
+          </div>
+        </button>
 
+        {expandedSections.integrity && (
+          <div className="border-t border-subtle px-5 pb-5 pt-4">
         <div className="grid gap-3 text-xs sm:grid-cols-3">
           <div className="rounded-xl border border-subtle bg-canvas/60 p-3.5">
             <div className="font-bold text-primary">동일 날짜 + 작품 중복 후보</div>
@@ -1176,9 +1294,11 @@ export function SettingsPage() {
             )}
           </div>
         </div>
+          </div>
+        )}
       </section>
 
-      {/* 5. 로그아웃 및 로컬 캐시 초기화 */}
+      {/* 6. 로그아웃 및 로컬 캐시 초기화 */}
       <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-status-danger/30 bg-surface p-5 shadow-card">
         <div>
           <h2 className="text-sm font-bold text-status-danger">로그아웃 및 로컬 캐시 초기화</h2>
