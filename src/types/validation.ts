@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type {
   TheaterDatabase,
+  TheaterDraft,
   TheaterEmbeddingIndex,
   TheaterReview,
 } from './schema';
@@ -203,6 +204,89 @@ export const theaterReviewSchema = z
   })
   .pipe(baseTheaterReviewObjectSchema);
 
+const optionalWatchedDateSchema = z
+  .string()
+  .transform((v) => v.normalize('NFC').trim())
+  .refine(
+    (v) => v === '' || isValidCalendarDate(v),
+    '관람일은 비어 있거나 실제 달력에 존재하는 YYYY-MM-DD 형식이어야 합니다.',
+  );
+
+const baseTheaterDraftObjectSchema = z.object({
+  id: z.string().trim().min(1, '임시저장 ID는 필수입니다.').max(100),
+  title: normalizedTextSchema(200)
+    .transform((v) => v.trim())
+    .default(''),
+  watchedDate: optionalWatchedDateSchema.default(''),
+  personalCode: personalCodeSchema.default(''),
+  showTime: z
+    .string()
+    .transform((v) => normalizeMultilineText(v).trim())
+    .refine((v) => v.length <= 60, '공연 시작 시간은 60자 이하로 입력해 주세요.')
+    .default(''),
+  runtimeMin: z
+    .number()
+    .int('런타임은 정수(분)로 입력해 주세요.')
+    .min(1, '런타임은 1분 이상이어야 합니다.')
+    .max(1440, '런타임은 1,440분 이하여야 합니다.')
+    .nullable()
+    .optional(),
+  venue: normalizedTextSchema(200)
+    .transform((v) => v.trim())
+    .default(''),
+  selectionReason: normalizedTextSchema(500)
+    .transform((v) => v.trim())
+    .default(''),
+  oneLiner: normalizedTextSchema(600)
+    .transform((v) => v.trim())
+    .optional(),
+  critique: critiqueBlocksSchema.default({
+    directionAndScript: '',
+    acting: '',
+    stagecraft: '',
+  }),
+  recommendation: normalizedTextSchema(4000)
+    .transform((v) => v.trim())
+    .optional(),
+  recommendationStatus: recommendationStatusSchema.optional().default('unspecified'),
+  postscripts: z
+    .array(postscriptItemSchema)
+    .max(50, '부록은 최대 50개까지 입력할 수 있습니다.')
+    .default([])
+    .transform((items) => items.filter((item) => item.length > 0)),
+  hashtags: z
+    .array(hashtagItemSchema)
+    .max(50, '해시태그는 최대 50개까지 입력할 수 있습니다.')
+    .default([])
+    .transform(dedupeNonEmpty),
+  hideHashtagsOnCopy: z.boolean().default(false),
+  internalThemes: z
+    .array(internalThemeItemSchema)
+    .max(30, '내부 테마는 최대 30개까지 입력할 수 있습니다.')
+    .default([])
+    .transform(dedupeNonEmpty),
+  photoFileIds: z
+    .array(z.string().trim().min(1).max(300))
+    .max(20, '사진은 최대 20장까지 첨부할 수 있습니다.')
+    .optional(),
+  createdAt: isoDateStringSchema,
+  updatedAt: isoDateStringSchema,
+});
+
+export const theaterDraftSchema = z
+  .unknown()
+  .superRefine((raw, ctx) => {
+    const forbidden = hasForbiddenRatingField(raw);
+    if (forbidden) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [forbidden],
+        message: `별점·점수 필드('${forbidden}')는 Dress Circle 도메인 정책상 허용되지 않습니다.`,
+      });
+    }
+  })
+  .pipe(baseTheaterDraftObjectSchema);
+
 export const theaterAppMetadataSchema = z.object({
   schemaVersion: z.literal(1),
   appName: z.literal('JH Dress Circle'),
@@ -223,6 +307,7 @@ export const theaterDatabaseSchema = z
   .object({
     metadata: theaterAppMetadataSchema,
     reviews: z.array(theaterReviewSchema).max(20000),
+    drafts: z.array(theaterDraftSchema).max(200).optional(),
   })
   .superRefine((db, ctx) => {
     const seenIds = new Set<string>();
@@ -235,6 +320,19 @@ export const theaterDatabaseSchema = z
         });
       } else {
         seenIds.add(review.id);
+      }
+    });
+
+    const seenDraftIds = new Set<string>();
+    (db.drafts ?? []).forEach((draft, idx) => {
+      if (seenDraftIds.has(draft.id)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['drafts', idx, 'id'],
+          message: `중복된 임시저장 ID가 감지되었습니다: ${draft.id}`,
+        });
+      } else {
+        seenDraftIds.add(draft.id);
       }
     });
   });
@@ -256,6 +354,10 @@ export const theaterEmbeddingIndexSchema = z.object({
 
 export function parseTheaterReview(raw: unknown): TheaterReview {
   return theaterReviewSchema.parse(raw) as TheaterReview;
+}
+
+export function parseTheaterDraft(raw: unknown): TheaterDraft {
+  return theaterDraftSchema.parse(raw) as TheaterDraft;
 }
 
 export function parseTheaterDatabase(raw: unknown): TheaterDatabase {

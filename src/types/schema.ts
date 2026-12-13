@@ -51,9 +51,33 @@ export interface TheaterAppMetadata {
   embeddingWorkerUrl?: string | null;
 }
 
+export interface TheaterDraft {
+  id: string; // UUID v4
+  title: string; // 미입력 허용 ('')
+  watchedDate: string; // '' 또는 'YYYY-MM-DD'
+  personalCode: string; // 불투명 문자열 원형 보존
+  showTime: string;
+  runtimeMin?: number | null;
+  venue: string; // 미입력 허용 ('')
+  selectionReason: string;
+  oneLiner?: string;
+  critique: CritiqueBlocks;
+  recommendation?: string;
+  recommendationStatus?: RecommendationStatus;
+  postscripts: string[];
+  hashtags: string[];
+  hideHashtagsOnCopy: boolean;
+  internalThemes: string[];
+  photoFileIds?: string[];
+  createdAt: string; // ISO 8601
+  updatedAt: string; // ISO 8601
+}
+
 export interface TheaterDatabase {
   metadata: TheaterAppMetadata;
   reviews: TheaterReview[];
+  /** Google Drive로 동기화되는 작성 중 임시저장 초안 목록 (선택 · 하위호환) */
+  drafts?: TheaterDraft[];
 }
 
 export interface ReviewEmbeddingRecord {

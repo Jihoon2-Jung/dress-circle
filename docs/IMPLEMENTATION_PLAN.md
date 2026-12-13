@@ -5,7 +5,7 @@
 > - **2부 (데이터·포맷터·검색·Workers AI·이관·마일스톤):** [SPEC_2_DATA_EXEC.md](./SPEC_2_DATA_EXEC.md)
 > - **모바일 마스터 계획 (iOS 중심):** [MOBILE_IMPLEMENTATION_PLAN.md](./MOBILE_IMPLEMENTATION_PLAN.md)
 > - **iOS 개발 작업지시서:** [SPEC_MOBILE_IOS.md](./SPEC_MOBILE_IOS.md)
-> - **현재 상태:** **M1~M4 앱 전체 · M5 이관 완료 · M6 GitHub Pages 배포 완료 + UX/통계 고도화 · 웹앱 전수 감사 안정화 패치 15건 · 웹 GIS 1시간 단기 토큰 캐시 + 모바일 iOS 전환 Phase 1~4(M1~M3 전체) + 실기기 UI 피드백 반영(복사 버튼 줄바꿈 방지 및 `복사` 통일 · UI 내 `9단` 문구 제거) 완료** (`npm run typecheck` 0오류, Vitest 10스위트 79건 + Python unittest 7건 = 총 86건 통과, 웹 PWA + Capacitor 듀얼 빌드 · `npx cap sync ios` · `plutil -lint` 검증 완료)
+> - **현재 상태:** **M1~M4 앱 전체 · M5 이관 완료 · M6 GitHub Pages 배포 완료 + UX/통계 고도화 · 웹앱 전수 감사 안정화 패치 15건 · 웹 GIS 1시간 단기 토큰 캐시 + 모바일 iOS 전환 Phase 1~4(M1~M3 전체) + 실기기 UI 피드백 반영(복사 버튼 줄바꿈 방지 및 `복사` 통일 · UI 내 `9단` 문구 제거 · 모바일 날짜 입력 7:5 겹침 수정 · 클라우드 동기화 `임시저장` 버튼 & 멀티 드래프트 임시저장함) 완료** (`npm run typecheck` 0오류, Vitest 10스위트 85건 + Python unittest 7건 = 총 92건 통과, 웹 PWA + Capacitor 듀얼 빌드 · `npx cap sync ios` · `plutil -lint` 검증 완료)
 
 ---
 
@@ -37,10 +37,10 @@
 
 ## 3. 마일스톤 진행 현황
 
-- [x] **M1:** 프로젝트 스캐폴딩(`base: '/dress-circle/'`), 시어터 디자인 토큰, Zod 스키마, 9단 인스타 포맷터 + 단위 테스트 (`instagramFormatter.test.ts` 11건, `schemaValidation.test.ts` 9건)
+- [x] **M1:** 프로젝트 스캐폴딩(`base: '/dress-circle/'`), 시어터 디자인 토큰, Zod 스키마(`TheaterReview` & 선택적 `TheaterDraft`), 9단 인스타 포맷터 + 단위 테스트 (`instagramFormatter.test.ts` 11건, `schemaValidation.test.ts` 12건)
 - [x] **M2:** Cloudflare Workers AI (`@cf/baai/bge-m3`) 무상태 프록시(`workers/embedding-proxy/`) + 하이브리드(어휘+코사인) 검색 엔진 + 단위 테스트 (`hybridSearch.test.ts` 9건)
-- [x] **M3:** Google Drive (`JH_Dress_Circle/`) 어댑터, Write Mutex, IndexedDB 캐시, `useTheaterStore` + 단위 테스트 (`syncConflict.test.ts` 4건, `theaterStore.test.ts` 2건)
-- [x] **M4:** `OnboardingView`, `AppShell`, `ReviewsPage` (전용 `titleGroupKey` 필터·`?review=` 직통 열람·사진 미첨부 상단 알림 배너/필터·카드/상세 1클릭 사진 바로 올리기 유도·순수 초성 AI 호출 제외·40편 점진 렌더링), `ComposePage` (9단 실시간 미리보기·`AI 다듬기용 프롬프트 복사`·`SmartPasteModal` JSON/인스타글 자동 채움·N차 비교·사진 지연 삭제·만료 드래프트 방어), `ArchivePage` (복합 공연장 트리 + 3탭 인사이트 + N차 부제/띄어쓰기 통합 및 날짜 칩 바로 열람), `SettingsPage` (Drive·백업·JSON·사진번들 부분 실패 복구·공연장 일괄 병합·사진 미첨부 점검·Workers AI 관리 및 비활성화) + 단위/UI/감사 테스트 (`venueAndParser.test.ts` 6건, `uiComponents.test.tsx` 7건, `auditFixes.test.tsx` 11건)
+- [x] **M3:** Google Drive (`JH_Dress_Circle/`) 어댑터, Write Mutex, IndexedDB 캐시, `useTheaterStore` (`saveDraft`/`deleteDraft`/`publishDraftAsReview` 포함) + 단위 테스트 (`syncConflict.test.ts` 4건, `theaterStore.test.ts` 2건)
+- [x] **M4:** `OnboardingView`, `AppShell`, `ReviewsPage` (전용 `titleGroupKey` 필터·`?review=` 직통 열람·임시저장 이어쓰기 배너·사진 미첨부 상단 알림 배너/필터·카드/상세 1클릭 사진 바로 올리기 유도·순수 초성 AI 호출 제외·40편 점진 렌더링), `ComposePage` (실시간 미리보기·명시적 `임시저장` 버튼 & 접이식 `임시저장함`·모바일 날짜 7:5 겹침 방지 레이아웃·`AI 다듬기용 프롬프트 복사`·`SmartPasteModal` JSON/인스타글 자동 채움·N차 비교·사진 지연 삭제·만료 드래프트 방어), `ArchivePage` (복합 공연장 트리 + 3탭 인사이트 + N차 부제/띄어쓰기 통합 및 날짜 칩 바로 열람), `SettingsPage` (Drive·백업·JSON·사진번들 부분 실패 복구·공연장 일괄 병합·사진 미첨부 점검·Workers AI 관리 및 비활성화) + 단위/UI/감사 테스트 (`venueAndParser.test.ts` 6건, `uiComponents.test.tsx` 10건, `auditFixes.test.tsx` 11건, `mobileNative.test.ts` 15건, `photoLightbox.test.tsx` 5건)
 - [x] **M5:** `scripts/instagram_theater_importer.py` (`--existing-db` 증분 중복 제외 지원 포함) 및 `tests/test_instagram_theater_importer.py` (7건) 검증 + 기존 151건·357장 WebP 번들 이관 완료
 - [x] **M6:** `.github/workflows/deploy.yml` (Node 24 대응 공식 액션 `v5`~`v7` 업그레이드) 및 GitHub Pages(`/dress-circle/`) 배포·Google Drive 연동 완료
 

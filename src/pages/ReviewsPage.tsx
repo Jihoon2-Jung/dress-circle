@@ -1,4 +1,13 @@
-import { Camera, Filter, ImagePlus, PenSquare, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
+import {
+  Camera,
+  FileClock,
+  Filter,
+  ImagePlus,
+  PenSquare,
+  RotateCcw,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
@@ -48,6 +57,10 @@ export function ReviewsPage() {
   const showToast = useTheaterStore((s) => s.showToast);
 
   const reviews = db?.reviews ?? [];
+  const cloudDrafts = useMemo(() => {
+    const list = db?.drafts ?? [];
+    return [...list].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }, [db?.drafts]);
   const workerUrl = resolveEffectiveWorkerUrl(db?.metadata.embeddingWorkerUrl) ?? '';
   const hasEmbeddings = Object.keys(embeddingIndex.records).length > 0;
   const semanticConfigured = Boolean(workerUrl && hasEmbeddings);
@@ -533,6 +546,40 @@ export function ReviewsPage() {
           </div>
         )}
       </section>
+
+      {/* 작성 중인 임시저장 후기 이어쓰기 배너 */}
+      {cloudDrafts.length > 0 && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-spotlight/35 bg-spotlight/10 px-4 py-3"
+        >
+          <div className="flex min-w-0 items-start gap-2.5">
+            <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-spotlight/20 text-spotlight">
+              <FileClock className="h-4 w-4" />
+            </div>
+            <div className="min-w-0 space-y-0.5">
+              <p className="text-xs font-bold text-primary">
+                작성 중인 임시저장 후기{' '}
+                <span className="tabular-nums text-spotlight">{cloudDrafts.length}편</span>
+              </p>
+              <p className="truncate text-[11px] text-secondary">
+                최근: {cloudDrafts[0].title.trim() || '(제목 미입력)'}
+                {cloudDrafts[0].watchedDate ? ` · ${cloudDrafts[0].watchedDate}` : ''}
+                {cloudDrafts.length > 1 ? ` 외 ${cloudDrafts.length - 1}편` : ''}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => navigate(`/compose?draft=${encodeURIComponent(cloudDrafts[0].id)}`)}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-spotlight/45 bg-surface px-3 py-1.5 text-xs font-bold text-spotlight transition-colors hover:bg-spotlight/15"
+          >
+            <PenSquare className="h-3.5 w-3.5" />
+            이어서 작성하기
+          </button>
+        </div>
+      )}
 
       {/* 사진 미첨부 후기 알림 배너 */}
       {missingPhotoCount > 0 && (!photoNoticeDismissed || searchFilter.missingPhotosOnly) && (

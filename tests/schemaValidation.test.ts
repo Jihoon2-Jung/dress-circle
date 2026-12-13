@@ -4,6 +4,7 @@ import {
   createEmptyTheaterDatabase,
   isValidCalendarDate,
   parseTheaterDatabase,
+  parseTheaterDraft,
   parseTheaterEmbeddingIndex,
   parseTheaterReview,
 } from '@/types/validation';
@@ -115,5 +116,86 @@ describe('schemaValidation', () => {
     const parsed = parseTheaterEmbeddingIndex(index);
     expect(parsed.model).toBe('@cf/baai/bge-m3');
     expect(parsed.records['rev-001'].dims).toBe(1024);
+  });
+
+  it('TheaterDraft는 제목·공연장·관람일이 비어 있는 미완성 메모를 허용하고 personalCode 원형을 유지한다', () => {
+    const parsed = parseTheaterDraft({
+      id: 'draft-001',
+      title: '',
+      watchedDate: '',
+      personalCode: '02-1 ',
+      showTime: '19:30',
+      runtimeMin: null,
+      venue: '',
+      selectionReason: '',
+      oneLiner: '',
+      critique: {
+        directionAndScript: '인터미션 중 급히 적은 메모',
+        acting: '',
+        stagecraft: '',
+      },
+      recommendation: '',
+      recommendationStatus: 'unspecified',
+      postscripts: ['+ 커튼콜 촬영 가능'],
+      hashtags: ['#임시태그'],
+      hideHashtagsOnCopy: false,
+      internalThemes: [],
+      createdAt: '2026-05-01T12:00:00.000Z',
+      updatedAt: '2026-05-01T12:00:00.000Z',
+    });
+    expect(parsed.title).toBe('');
+    expect(parsed.venue).toBe('');
+    expect(parsed.watchedDate).toBe('');
+    expect(parsed.personalCode).toBe('02-1 ');
+    expect(parsed.postscripts).toEqual(['커튼콜 촬영 가능']);
+    expect(parsed.hashtags).toEqual(['임시태그']);
+
+    // 날짜를 입력한 경우 실달력 검증은 그대로 적용된다
+    expect(() =>
+      parseTheaterDraft({
+        id: 'draft-bad-date',
+        watchedDate: '2026-02-30',
+        createdAt: '2026-05-01T12:00:00.000Z',
+        updatedAt: '2026-05-01T12:00:00.000Z',
+      }),
+    ).toThrow();
+  });
+
+  it('별점·점수 금지 정책: TheaterDraft에도 rating/score/stars 필드가 들어오면 차단한다', () => {
+    expect(() =>
+      parseTheaterDraft({
+        id: 'draft-rating',
+        title: '메모',
+        rating: 4,
+        createdAt: '2026-05-01T12:00:00.000Z',
+        updatedAt: '2026-05-01T12:00:00.000Z',
+      }),
+    ).toThrow();
+  });
+
+  it('TheaterDatabase는 drafts 필드가 없는 기존 JSON을 하위 호환 파싱하고 중복 draft ID를 거부한다', () => {
+    const legacyDb = createEmptyTheaterDatabase();
+    delete (legacyDb as { drafts?: unknown }).drafts;
+    const parsedLegacy = parseTheaterDatabase(legacyDb);
+    expect(parsedLegacy.drafts).toBeUndefined();
+
+    const dupDraftDb = {
+      ...createEmptyTheaterDatabase(),
+      drafts: [
+        parseTheaterDraft({
+          id: 'dup-draft',
+          title: '초안 1',
+          createdAt: '2026-05-01T12:00:00.000Z',
+          updatedAt: '2026-05-01T12:00:00.000Z',
+        }),
+        parseTheaterDraft({
+          id: 'dup-draft',
+          title: '초안 2',
+          createdAt: '2026-05-01T12:05:00.000Z',
+          updatedAt: '2026-05-01T12:05:00.000Z',
+        }),
+      ],
+    };
+    expect(() => parseTheaterDatabase(dupDraftDb)).toThrow(/중복된 임시저장 ID/);
   });
 });

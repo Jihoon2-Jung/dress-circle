@@ -3,6 +3,7 @@ import { create } from 'zustand';
 import type {
   RecommendationStatus,
   TheaterDatabase,
+  TheaterDraft,
   TheaterEmbeddingIndex,
   TheaterReview,
   ThemeMode,
@@ -11,6 +12,7 @@ import {
   createEmptyEmbeddingIndex,
   createEmptyTheaterDatabase,
   parseTheaterDatabase,
+  parseTheaterDraft,
   parseTheaterEmbeddingIndex,
   parseTheaterReview,
 } from '@/types/validation';
@@ -130,6 +132,8 @@ export interface ReviewInput {
   internalThemes: string[];
   photoFileIds?: string[];
 }
+
+export type DraftInput = ReviewInput;
 
 export interface BatchProgress {
   running: boolean;
@@ -261,6 +265,9 @@ interface TheaterStoreState {
   addReview: (input: ReviewInput) => Promise<TheaterReview>;
   updateReview: (reviewId: string, input: ReviewInput) => Promise<TheaterReview>;
   deleteReview: (reviewId: string) => Promise<void>;
+  saveDraft: (input: DraftInput, draftId?: string) => Promise<TheaterDraft>;
+  deleteDraft: (draftId: string, options?: { keepPhotos?: boolean }) => Promise<void>;
+  publishDraftAsReview: (draftId: string, input: ReviewInput) => Promise<TheaterReview>;
   renameVenuesBulk: (mappings: Record<string, string>) => Promise<{ updatedCount: number }>;
 
   importDatabase: (
@@ -1070,6 +1077,101 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
       void pushEmbeddingsIfPossible();
     },
 
+    saveDraft: async (input, draftId) => {
+      const currentDb = get().db ?? createEmptyTheaterDatabase();
+      const existingDrafts = currentDb.drafts ?? [];
+      const existing = draftId ? existingDrafts.find((d) => d.id === draftId) : undefined;
+      const nowIso = new Date().toISOString();
+
+      const savedDraft = parseTheaterDraft({
+        ...input,
+        id: existing ? existing.id : generateUuid(),
+        createdAt: existing ? existing.createdAt : nowIso,
+        updatedAt: nowIso,
+      });
+
+      const nextDrafts = [
+        savedDraft,
+        ...existingDrafts.filter((d) => d.id !== savedDraft.id),
+      ];
+
+      const nextDb: TheaterDatabase = {
+        ...currentDb,
+        metadata: {
+          ...currentDb.metadata,
+          lastModifiedAt: nowIso,
+        },
+        drafts: nextDrafts,
+      };
+
+      await commitDbMutation(nextDb);
+      return savedDraft;
+    },
+
+    deleteDraft: async (draftId, options = {}) => {
+      const currentDb = get().db;
+      if (!currentDb) return;
+      const existingDrafts = currentDb.drafts ?? [];
+      const target = existingDrafts.find((d) => d.id === draftId);
+      if (!target) return;
+
+      const nowIso = new Date().toISOString();
+      const nextDrafts = existingDrafts.filter((d) => d.id !== draftId);
+      const nextDb: TheaterDatabase = {
+        ...currentDb,
+        metadata: {
+          ...currentDb.metadata,
+          lastModifiedAt: nowIso,
+        },
+        drafts: nextDrafts,
+      };
+
+      await commitDbMutation(nextDb);
+
+      if (!options.keepPhotos && target.photoFileIds && target.photoFileIds.length > 0) {
+        const stillReferenced = new Set<string>();
+        for (const r of nextDb.reviews) {
+          for (const fid of r.photoFileIds ?? []) stillReferenced.add(fid);
+        }
+        for (const d of nextDrafts) {
+          for (const fid of d.photoFileIds ?? []) stillReferenced.add(fid);
+        }
+
+        const adapter = getAdapter(get().storageMode);
+        for (const fid of target.photoFileIds) {
+          if (fid.startsWith('bundle:') || stillReferenced.has(fid)) continue;
+          await evictPhotoFromCache(fid);
+          void adapter.deletePhoto(fid).catch(() => undefined);
+        }
+      }
+    },
+
+    publishDraftAsReview: async (draftId, input) => {
+      const currentDb = get().db ?? createEmptyTheaterDatabase();
+      const nowIso = new Date().toISOString();
+      const review = parseTheaterReview({
+        ...input,
+        id: generateUuid(),
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      });
+
+      const nextDrafts = (currentDb.drafts ?? []).filter((d) => d.id !== draftId);
+      const nextDb: TheaterDatabase = {
+        ...currentDb,
+        metadata: {
+          ...currentDb.metadata,
+          lastModifiedAt: nowIso,
+        },
+        reviews: [review, ...currentDb.reviews],
+        drafts: nextDrafts,
+      };
+
+      await commitDbMutation(nextDb);
+      maybeEmbedSingleReviewInBackground(review.id);
+      return review;
+    },
+
     renameVenuesBulk: async (mappings) => {
       const currentDb = get().db;
       if (!currentDb) return { updatedCount: 0 };
@@ -1123,10 +1225,12 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
       const nowIso = new Date().toISOString();
 
       let nextReviews: TheaterReview[];
+      let nextDrafts: TheaterDraft[] | undefined;
       let addedCount: number;
 
       if (mode === 'replace') {
         nextReviews = imported.reviews;
+        nextDrafts = imported.drafts;
         addedCount = imported.reviews.length;
       } else {
         const existingIds = new Set(currentDb.reviews.map((r) => r.id));
@@ -1142,6 +1246,15 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
         });
         nextReviews = [...newOnly, ...currentDb.reviews];
         addedCount = newOnly.length;
+
+        const curDrafts = currentDb.drafts ?? [];
+        const existingDraftIds = new Set(curDrafts.map((d) => d.id));
+        const importedNewDrafts = (imported.drafts ?? []).filter(
+          (d) => !existingDraftIds.has(d.id),
+        );
+        if (curDrafts.length > 0 || importedNewDrafts.length > 0) {
+          nextDrafts = [...importedNewDrafts, ...curDrafts];
+        }
       }
 
       const nextDb: TheaterDatabase = {
@@ -1152,6 +1265,7 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
           lastModifiedAt: nowIso,
         },
         reviews: nextReviews,
+        ...(nextDrafts ? { drafts: nextDrafts } : {}),
       };
 
       await commitDbMutation(nextDb);

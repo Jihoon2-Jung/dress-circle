@@ -25,6 +25,18 @@
   * {
     border-color: var(--border-subtle);
   }
+
+  input[type='date'] {
+    min-width: 0;
+    max-width: 100%;
+    -webkit-appearance: none;
+    appearance: none;
+  }
+
+  input[type='date']::-webkit-date-and-time-value {
+    text-align: left;
+    min-height: 1.5em;
+  }
 }
 
 .no-scrollbar::-webkit-scrollbar {

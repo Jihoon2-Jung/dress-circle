@@ -207,8 +207,8 @@ export function ReviewEditor({
         <RewatchBanner previousReviews={previousReviews} />
 
         {/* 2. 관람일 · 개인코드 · 시작시간 · 선택 런타임 */}
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="space-y-1.5">
+        <div className="grid grid-cols-12 gap-3 sm:grid-cols-4">
+          <div className="col-span-7 min-w-0 space-y-1.5 sm:col-span-1">
             <label htmlFor="review-date" className="block text-xs font-bold text-primary">
               2-a. 관람일<span className="ml-0.5 text-velvet">*</span>
             </label>
@@ -217,11 +217,11 @@ export function ReviewEditor({
               type="date"
               value={draft.watchedDate}
               onChange={(e) => setField('watchedDate', e.target.value)}
-              className="w-full rounded-xl border border-subtle bg-elevated/60 px-3 py-2.5 text-base tabular-nums text-primary focus:border-velvet focus:bg-surface focus:outline-none sm:text-sm"
+              className="block h-[46px] w-full min-w-0 max-w-full appearance-none box-border rounded-xl border border-subtle bg-elevated/60 px-2.5 py-2.5 text-base tabular-nums text-primary focus:border-velvet focus:bg-surface focus:outline-none sm:h-[42px] sm:text-sm"
             />
           </div>
 
-          <div className="space-y-1.5">
+          <div className="col-span-5 min-w-0 space-y-1.5 sm:col-span-1">
             <label htmlFor="review-personal-code" className="block text-xs font-bold text-primary">
               2-b. 개인코드
             </label>
@@ -231,11 +231,11 @@ export function ReviewEditor({
               value={draft.personalCode}
               onChange={(e) => setField('personalCode', e.target.value)}
               placeholder="예: 12, 2.9, 2-1"
-              className="w-full rounded-xl border border-subtle bg-elevated/60 px-3 py-2.5 text-base tabular-nums text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none sm:text-sm"
+              className="h-[46px] w-full min-w-0 rounded-xl border border-subtle bg-elevated/60 px-3 py-2.5 text-base tabular-nums text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none sm:h-[42px] sm:text-sm"
             />
           </div>
 
-          <div className="space-y-1.5">
+          <div className="col-span-6 min-w-0 space-y-1.5 sm:col-span-1">
             <label htmlFor="review-showtime" className="block text-xs font-bold text-primary">
               2-c. 시작시간
             </label>
@@ -245,11 +245,11 @@ export function ReviewEditor({
               value={draft.showTime}
               onChange={(e) => setField('showTime', e.target.value)}
               placeholder="예: 19:30"
-              className="w-full rounded-xl border border-subtle bg-elevated/60 px-3 py-2.5 text-base tabular-nums text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none sm:text-sm"
+              className="h-[46px] w-full min-w-0 rounded-xl border border-subtle bg-elevated/60 px-3 py-2.5 text-base tabular-nums text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none sm:h-[42px] sm:text-sm"
             />
           </div>
 
-          <div className="space-y-1.5">
+          <div className="col-span-6 min-w-0 space-y-1.5 sm:col-span-1">
             <label htmlFor="review-runtime" className="block text-xs font-bold text-primary">
               런타임(분·선택)
             </label>
@@ -262,7 +262,7 @@ export function ReviewEditor({
               value={draft.runtimeMin}
               onChange={(e) => setField('runtimeMin', e.target.value)}
               placeholder="예: 110"
-              className="w-full rounded-xl border border-subtle bg-elevated/60 px-3 py-2.5 text-base tabular-nums text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none sm:text-sm"
+              className="h-[46px] w-full min-w-0 rounded-xl border border-subtle bg-elevated/60 px-3 py-2.5 text-base tabular-nums text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none sm:h-[42px] sm:text-sm"
             />
           </div>
         </div>

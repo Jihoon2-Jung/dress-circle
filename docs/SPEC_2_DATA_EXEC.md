@@ -47,6 +47,28 @@ export interface TheaterReview {
   updatedAt: string; // ISO 8601
 }
 
+export interface TheaterDraft {
+  id: string; // UUID v4
+  title: string; // 미완성 임시저장 허용 (빈 문자열 가능)
+  watchedDate: string; // '' 또는 실달력 'YYYY-MM-DD'
+  personalCode: string; // 불투명 문자열 원형 보존
+  showTime: string;
+  runtimeMin?: number | null;
+  venue: string; // 미완성 임시저장 허용 (빈 문자열 가능)
+  selectionReason: string;
+  oneLiner?: string;
+  critique: CritiqueBlocks;
+  recommendation?: string;
+  recommendationStatus?: 'recommended' | 'mixed' | 'not_recommended' | 'unspecified';
+  postscripts: string[];
+  hashtags: string[];
+  hideHashtagsOnCopy: boolean;
+  internalThemes: string[];
+  photoFileIds?: string[];
+  createdAt: string; // ISO 8601
+  updatedAt: string; // ISO 8601
+}
+
 export interface TheaterAppMetadata {
   schemaVersion: 1;
   appName: 'JH Dress Circle';
@@ -59,15 +81,17 @@ export interface TheaterAppMetadata {
 export interface TheaterDatabase {
   metadata: TheaterAppMetadata;
   reviews: TheaterReview[];
+  /** 명시적 임시저장(멀티 드래프트) 목록 — 기존 theater_db.json과 하위 호환되는 선택 필드 */
+  drafts?: TheaterDraft[];
 }
 ```
 
 ### 1.2 Zod 검증 불변식 (`src/types/validation.ts`)
-* `title`, `venue`는 공백 제외 1자 이상 필수.
-* `watchedDate`는 `YYYY-MM-DD` 형식 및 실제 달력 유효성(`2026-02-30` 거부) 검증.
+* `title`, `venue`는 정식 후기(`TheaterReview`)에서 공백 제외 1자 이상 필수. 임시저장(`TheaterDraft`)에서는 미완성 빈 문자열을 허용해 `reviews[]`(검색·아카이브 통계·N차·임베딩·사진 누락 집계)와 완전히 격리한다.
+* `watchedDate`는 `YYYY-MM-DD` 형식 및 실제 달력 유효성(`2026-02-30` 거부) 검증 (`TheaterDraft`에서는 빈 문자열 `''`도 허용하되 입력 시 동일하게 실달력 검증).
 * `personalCode`는 절대 정수 변환/트림 변조하지 않으며 빈 문자열도 허용하되 문자열 원형 보존.
-* **별점 필드 금지:** `rating`/`score`/`stars` 필드를 스키마에 정의하지 않는다.
-* `reviews[].id` 중복 금지.
+* **별점 필드 금지:** `rating`/`score`/`stars` 필드를 스키마에 정의하지 않으며 `TheaterReview` 및 `TheaterDraft` 모두에서 차단한다.
+* `reviews[].id` 및 `drafts[].id` 중복 금지.
 * 크기 상한 및 문자열 정규화(Unicode NFC, 불필요한 `\r\n` → `\n` 통일).
 
 ---
@@ -248,11 +272,11 @@ JH_Dress_Circle/
 ├── tests/
 │   ├── instagramFormatter.test.ts  # 9단 포맷, personalCode 원형보존, 추천→부록 순서, 태그 생략
 │   ├── hybridSearch.test.ts        # 초성/띄어쓰기 무시, 가중치, 모의 벡터 융합, 유사작품 Top 3
-│   ├── schemaValidation.test.ts    # Zod 실달력, 별점 부재, PK 유일성
+│   ├── schemaValidation.test.ts    # Zod 실달력, 별점 부재, PK 유일성, TheaterDraft 하위호환·검증
 │   ├── syncConflict.test.ts        # 충돌 감지, 백업, 복원
 │   ├── theaterStore.test.ts        # CRUD, N차 감지, 임베딩 해시 증분 플래그
 │   ├── venueAndParser.test.ts      # 공연장 정규화/트리/병합후보, 부제 제목 정규화, AI JSON/인스타 스마트 파서
-│   ├── uiComponents.test.tsx       # ComposePage(9단/스마트붙여넣기), ReviewsPage, ArchivePage, SettingsPage(일괄병합)
+│   ├── uiComponents.test.tsx       # ComposePage(9단/스마트붙여넣기/모바일 날짜 7:5 레이아웃/클라우드 임시저장·이어쓰기·삭제), ReviewsPage, ArchivePage, SettingsPage(일괄병합)
 │   ├── auditFixes.test.tsx         # 사진 지연 삭제, ConflictModal 실패 토스트, 키 정리, 만료 드래프트, 사진 상태, 초성 가드, 번들 부분 복구, 웹 GIS 1시간 토큰 캐시 복원·파기
 │   ├── mobileNative.test.ts        # Capacitor 네이티브 인증(TTL/Single-Flight/오프라인 NETWORK_ERROR/sessionGeneration), Drive 401 재시도, 클립보드, 다중 앨범 피커, 브릿지, 비블로킹 hydrate/photoLoader/보조 Drive 액션/UI 분기
 │   ├── photoLightbox.test.tsx      # PhotoLightbox 핀치·팬·더블탭 줌, 1x 배경 터치 Ghost-Click 차단, 상태 안내 카드, BottomSheet html+body 3중 잠금
@@ -292,7 +316,7 @@ JH_Dress_Circle/
 
 ## 8. 최종 완료 기준 (Definition of Done)
 
-- [x] `npm run typecheck`, `npm run test` (10 스위트 79건), `npm run build` (PWA `dist/sw.js` 포함) 및 `npm run build:mobile` (Capacitor 번들), Python 단위 테스트 (7건) 100% 통과
+- [x] `npm run typecheck`, `npm run test` (10 스위트 85건), `npm run build` (PWA `dist/sw.js` 포함) 및 `npm run build:mobile` (Capacitor 번들), Python 단위 테스트 (7건) 100% 통과
 - [x] **9단 작성기 → 인스타 복사** 시 별점 없이 `제목 / 날짜-개인코드 시각 (런타임분) / 극장 / 선택이유 / 한줄평 / 비평 3축 / 추천여부 / + 부록 / 해시태그(빈 줄 없이 다음 줄, 숨김 옵션 반영)` 순서로 정확히 출력
 - [x] 부정적 후기 `해시태그 생략` ON 시 DB 검색은 유지하면서 복사본에서만 `#태그` 완벽 제거
 - [x] 정확한 키워드뿐 아니라 문장형·맥락 질의 시 Cloudflare Workers AI(`bge-m3`) 하이브리드 검색이 관련 후기를 상단에 추천하고, 오프라인에서도 키워드 검색으로 정상 동작

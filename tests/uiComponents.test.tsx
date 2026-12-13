@@ -589,4 +589,178 @@ describe('UI 컴포넌트 통합 테스트 (ComposePage & ReviewsPage)', () => {
       expect(screen.getByText('모든 관극 후기에 사진이 등록되었습니다!')).toBeInTheDocument();
     });
   });
+
+  it('1-A: 모바일 날짜 입력 겹침 방지를 위해 12컬럼 비대칭(7:5 / 6:6) · min-w-0 · 통일 높이 클래스를 적용한다', () => {
+    render(
+      <MemoryRouter initialEntries={['/compose']}>
+        <ComposePage />
+      </MemoryRouter>,
+    );
+
+    const dateInput = screen.getByLabelText(/2-a\. 관람일/);
+    const codeInput = screen.getByLabelText(/2-b\. 개인코드/);
+    const timeInput = screen.getByLabelText(/2-c\. 시작시간/);
+    const runtimeInput = screen.getByLabelText(/런타임/);
+
+    const dateWrapper = dateInput.parentElement;
+    const codeWrapper = codeInput.parentElement;
+    const timeWrapper = timeInput.parentElement;
+    const runtimeWrapper = runtimeInput.parentElement;
+    const gridContainer = dateWrapper?.parentElement;
+
+    expect(gridContainer?.className).toContain('grid-cols-12');
+    expect(gridContainer?.className).toContain('sm:grid-cols-4');
+
+    expect(dateWrapper?.className).toContain('col-span-7');
+    expect(dateWrapper?.className).toContain('min-w-0');
+    expect(codeWrapper?.className).toContain('col-span-5');
+    expect(codeWrapper?.className).toContain('min-w-0');
+    expect(timeWrapper?.className).toContain('col-span-6');
+    expect(timeWrapper?.className).toContain('min-w-0');
+    expect(runtimeWrapper?.className).toContain('col-span-6');
+    expect(runtimeWrapper?.className).toContain('min-w-0');
+
+    expect(dateInput.className).toContain('appearance-none');
+    expect(dateInput.className).toContain('max-w-full');
+    expect(dateInput.className).toContain('h-[46px]');
+    expect(codeInput.className).toContain('h-[46px]');
+    expect(timeInput.className).toContain('h-[46px]');
+    expect(runtimeInput.className).toContain('h-[46px]');
+  });
+
+  it('2-C: 제목·공연장 없이 임시저장 후 ReviewsPage 이어쓰기 배너 확인 및 정식 저장 시 원자적으로 이동한다', async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(
+      <MemoryRouter initialEntries={['/compose']}>
+        <ComposePage />
+      </MemoryRouter>,
+    );
+
+    // 제목·공연장을 비운 채 메모만 적고 [임시저장] 클릭
+    await user.type(screen.getByLabelText(/6-① 연출/), '1막 조명 전환이 매우 인상적이었다.');
+    await user.click(screen.getByRole('button', { name: '임시저장' }));
+
+    await waitFor(() => {
+      const state = useTheaterStore.getState();
+      expect(state.db?.drafts).toHaveLength(1);
+      expect(state.db?.reviews).toHaveLength(2);
+      expect(state.db?.drafts?.[0].title).toBe('');
+      expect(state.db?.drafts?.[0].venue).toBe('');
+      expect(state.db?.drafts?.[0].critique.directionAndScript).toBe(
+        '1막 조명 전환이 매우 인상적이었다.',
+      );
+    });
+
+    const savedDraftId = useTheaterStore.getState().db!.drafts![0].id;
+    expect(screen.getByLabelText('임시저장함')).toBeInTheDocument();
+    expect(screen.getByText('임시저장 이어쓰기')).toBeInTheDocument();
+    unmount();
+
+    // ReviewsPage에서 '작성 중인 임시저장 후기 1편' 배너와 '이어서 작성하기' 버튼 노출 확인
+    const reviewsRender = render(
+      <MemoryRouter initialEntries={['/']}>
+        <ReviewsPage />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText(/작성 중인 임시저장 후기/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /이어서 작성하기/ })).toBeInTheDocument();
+    reviewsRender.unmount();
+
+    // /compose?draft=<id>로 다시 열어 이어쓰고 필수 항목을 채운 뒤 [저장] 클릭
+    render(
+      <MemoryRouter initialEntries={[`/compose?draft=${savedDraftId}`]}>
+        <ComposePage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByLabelText(/6-① 연출/)).toHaveValue('1막 조명 전환이 매우 인상적이었다.');
+    await user.type(screen.getByLabelText(/1\. 연극 제목/), '완성된 연극 후기');
+    await user.type(screen.getByLabelText(/3\. 공연장명/), '명동예술극장');
+    await user.click(screen.getByRole('button', { name: '저장' }));
+
+    await waitFor(() => {
+      const state = useTheaterStore.getState();
+      expect(state.db?.drafts ?? []).toHaveLength(0);
+      expect(state.db?.reviews).toHaveLength(3);
+      expect(state.db?.reviews[0].title).toBe('완성된 연극 후기');
+      expect(state.db?.reviews[0].critique.directionAndScript).toBe(
+        '1막 조명 전환이 매우 인상적이었다.',
+      );
+    });
+  });
+
+  it('2-C: 임시저장함 목록 펼치기·ConfirmDialog 삭제가 동작하고 수정(?edit=) 모드에서는 임시저장 UI를 숨긴다', async () => {
+    await useTheaterStore.getState().saveDraft({
+      title: '초안 작품 A',
+      watchedDate: '2026-06-01',
+      personalCode: '5',
+      showTime: '19:30',
+      runtimeMin: null,
+      venue: '',
+      selectionReason: '',
+      oneLiner: '초안 한줄평',
+      critique: { directionAndScript: '초안 본문', acting: '', stagecraft: '' },
+      recommendation: '',
+      recommendationStatus: 'unspecified',
+      postscripts: [],
+      hashtags: [],
+      hideHashtagsOnCopy: false,
+      internalThemes: [],
+      photoFileIds: [],
+    });
+    await useTheaterStore.getState().saveDraft({
+      title: '초안 작품 B',
+      watchedDate: '2026-06-02',
+      personalCode: '',
+      showTime: '15:00',
+      runtimeMin: null,
+      venue: '대학로극장 쿼드',
+      selectionReason: '',
+      oneLiner: '',
+      critique: { directionAndScript: '', acting: '배우 메모', stagecraft: '' },
+      recommendation: '',
+      recommendationStatus: 'unspecified',
+      postscripts: [],
+      hashtags: [],
+      hideHashtagsOnCopy: false,
+      internalThemes: [],
+      photoFileIds: [],
+    });
+
+    const user = userEvent.setup();
+    const { unmount } = render(
+      <MemoryRouter initialEntries={['/compose']}>
+        <ComposePage />
+      </MemoryRouter>,
+    );
+
+    const draftBox = screen.getByLabelText('임시저장함');
+    expect(within(draftBox).getByText('2편')).toBeInTheDocument();
+
+    // 목록 펼치기
+    await user.click(within(draftBox).getByRole('button', { name: '목록 보기' }));
+    expect(within(draftBox).getByText('초안 작품 A')).toBeInTheDocument();
+    expect(within(draftBox).getByText('초안 작품 B')).toBeInTheDocument();
+
+    // 초안 작품 A 삭제 (ConfirmDialog 확인)
+    await user.click(within(draftBox).getByRole('button', { name: '‘초안 작품 A’ 임시저장 삭제' }));
+    const confirmDialog = screen.getByRole('dialog');
+    expect(within(confirmDialog).getByText('임시저장 후기 삭제')).toBeInTheDocument();
+    await user.click(within(confirmDialog).getByRole('button', { name: '삭제하기' }));
+
+    await waitFor(() => {
+      expect(useTheaterStore.getState().db?.drafts).toHaveLength(1);
+      expect(useTheaterStore.getState().db?.drafts?.[0].title).toBe('초안 작품 B');
+    });
+    unmount();
+
+    // 수정 모드에서는 [임시저장] 버튼과 임시저장함이 숨겨져야 한다
+    render(
+      <MemoryRouter initialEntries={['/compose?edit=ui-rev-1']}>
+        <ComposePage />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole('button', { name: '임시저장' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('임시저장함')).not.toBeInTheDocument();
+  });
 });
