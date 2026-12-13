@@ -276,7 +276,7 @@ JH_Dress_Circle/
 │   ├── syncConflict.test.ts        # 충돌 감지, 백업, 복원
 │   ├── theaterStore.test.ts        # CRUD, N차 감지, 임베딩 해시 증분 플래그
 │   ├── venueAndParser.test.ts      # 공연장 정규화/트리/병합후보, 부제 제목 정규화, AI JSON/인스타 스마트 파서
-│   ├── uiComponents.test.tsx       # ComposePage(9단/스마트붙여넣기/모바일 날짜 7:5 레이아웃/클라우드 임시저장·이어쓰기·삭제), ReviewsPage, ArchivePage, SettingsPage(일괄병합)
+│   ├── uiComponents.test.tsx       # ComposePage(9단/스마트붙여넣기/모바일 날짜 7:5 레이아웃/클라우드 임시저장·이어쓰기·삭제/사진 순서 변경), ReviewsPage(상세 사진 순서 변경), ArchivePage, SettingsPage(일괄병합)
 │   ├── auditFixes.test.tsx         # 사진 지연 삭제, ConflictModal 실패 토스트, 키 정리, 만료 드래프트, 사진 상태, 초성 가드, 번들 부분 복구, 웹 GIS 1시간 토큰 캐시 복원·파기
 │   ├── mobileNative.test.ts        # Capacitor 네이티브 인증(TTL/Single-Flight/오프라인 NETWORK_ERROR/sessionGeneration), Drive 401 재시도, 클립보드, 다중 앨범 피커, 브릿지, 비블로킹 hydrate/photoLoader/보조 Drive 액션/UI 분기
 │   ├── photoLightbox.test.tsx      # PhotoLightbox 핀치·팬·더블탭 줌, 1x 배경 터치 Ghost-Click 차단, 상태 안내 카드, BottomSheet html+body 3중 잠금
@@ -316,7 +316,7 @@ JH_Dress_Circle/
 
 ## 8. 최종 완료 기준 (Definition of Done)
 
-- [x] `npm run typecheck`, `npm run test` (10 스위트 86건), `npm run build` (PWA `dist/sw.js` 포함) 및 `npm run build:mobile` (Capacitor 번들), Python 단위 테스트 (7건) 100% 통과
+- [x] `npm run typecheck`, `npm run test` (10 스위트 87건), `npm run build` (PWA `dist/sw.js` 포함) 및 `npm run build:mobile` (Capacitor 번들), Python 단위 테스트 (7건) 100% 통과
 - [x] **9단 작성기 → 인스타 복사** 시 별점 없이 `제목 / 날짜-개인코드 시각 (런타임분) / 극장 / 선택이유 / 한줄평 / 비평 3축 / 추천여부 / + 부록 / 해시태그(빈 줄 없이 다음 줄, 숨김 옵션 반영)` 순서로 정확히 출력
 - [x] 부정적 후기 `해시태그 생략` ON 시 DB 검색은 유지하면서 복사본에서만 `#태그` 완벽 제거
 - [x] 정확한 키워드뿐 아니라 문장형·맥락 질의 시 Cloudflare Workers AI(`bge-m3`) 하이브리드 검색이 관련 후기를 상단에 추천하고, 오프라인에서도 키워드 검색으로 정상 동작

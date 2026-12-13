@@ -1,7 +1,8 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { promotePhotoToCover, reorderPhotoIds } from '@/components/common/SortablePhotoGrid';
 import { ArchivePage } from '@/pages/ArchivePage';
 import { ComposePage } from '@/pages/ComposePage';
 import { ReviewsPage } from '@/pages/ReviewsPage';
@@ -762,5 +763,96 @@ describe('UI 컴포넌트 통합 테스트 (ComposePage & ReviewsPage)', () => {
     );
     expect(screen.queryByRole('button', { name: '임시저장' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('임시저장함')).not.toBeInTheDocument();
+  });
+
+  it('관극 사진 순서 변경: 작성/수정 화면(화살표·대표·드래그)과 상세 시트(순서 변경→저장) 모두 반영된다', async () => {
+    expect(reorderPhotoIds(['a', 'b', 'c'], 0, 2)).toEqual(['b', 'c', 'a']);
+    expect(promotePhotoToCover(['a', 'b', 'c'], 2)).toEqual(['c', 'a', 'b']);
+
+    const db = createEmptyTheaterDatabase();
+    db.reviews = [
+      parseTheaterReview({
+        id: 'photo-order-rev',
+        title: '사진 순서 테스트 연극',
+        watchedDate: '2026-06-10',
+        personalCode: '9',
+        showTime: '19:30',
+        venue: '대학로극장 쿼드',
+        selectionReason: '극단 시범',
+        critique: { directionAndScript: '사진 여러 장 테스트', acting: '', stagecraft: '' },
+        postscripts: [],
+        hashtags: [],
+        hideHashtagsOnCopy: false,
+        internalThemes: [],
+        photoFileIds: ['p-1', 'p-2', 'p-3'],
+        createdAt: '2026-06-10T10:00:00.000Z',
+        updatedAt: '2026-06-10T10:00:00.000Z',
+      }),
+    ];
+    await useTheaterStore.getState().startLocalTestMode(db);
+    const user = userEvent.setup();
+
+    // 1. ComposePage 수정 모드에서 화살표·대표·드래그로 순서 변경 후 저장
+    const composeRender = render(
+      <MemoryRouter initialEntries={['/compose?edit=photo-order-rev']}>
+        <ComposePage />
+      </MemoryRouter>,
+    );
+
+    const grid = screen.getByTestId('sortable-photo-grid');
+    expect(within(grid).getByTestId('sortable-photo-item-0')).toHaveAttribute('data-file-id', 'p-1');
+    expect(within(grid).getByTestId('sortable-photo-item-2')).toHaveAttribute('data-file-id', 'p-3');
+
+    // 사진 3을 대표(1번)로 승격 -> ['p-3', 'p-1', 'p-2']
+    await user.click(within(grid).getByRole('button', { name: '사진 3 대표로 설정' }));
+    expect(within(grid).getByTestId('sortable-photo-item-0')).toHaveAttribute('data-file-id', 'p-3');
+
+    // 사진 1(p-3)을 다음으로 이동 -> ['p-1', 'p-3', 'p-2']
+    await user.click(within(grid).getByRole('button', { name: '사진 1 다음으로 이동' }));
+    expect(within(grid).getByTestId('sortable-photo-item-0')).toHaveAttribute('data-file-id', 'p-1');
+    expect(within(grid).getByTestId('sortable-photo-item-1')).toHaveAttribute('data-file-id', 'p-3');
+
+    // 드래그 앤 드롭으로 2번(p-2)을 0번 위치로 이동 -> ['p-2', 'p-1', 'p-3']
+    const item2 = within(grid).getByTestId('sortable-photo-item-2');
+    const item0 = within(grid).getByTestId('sortable-photo-item-0');
+    const dt = {
+      effectAllowed: 'move',
+      dropEffect: 'move',
+      setData: vi.fn(),
+      getData: vi.fn().mockReturnValue('2'),
+    };
+    fireEvent.dragStart(item2, { dataTransfer: dt });
+    fireEvent.dragOver(item0, { dataTransfer: dt });
+    fireEvent.drop(item0, { dataTransfer: dt });
+
+    expect(within(grid).getByTestId('sortable-photo-item-0')).toHaveAttribute('data-file-id', 'p-2');
+    expect(within(grid).getByTestId('sortable-photo-item-1')).toHaveAttribute('data-file-id', 'p-1');
+    expect(within(grid).getByTestId('sortable-photo-item-2')).toHaveAttribute('data-file-id', 'p-3');
+
+    await user.click(screen.getByRole('button', { name: '저장' }));
+    await waitFor(() => {
+      const saved = useTheaterStore.getState().db?.reviews.find((r) => r.id === 'photo-order-rev');
+      expect(saved?.photoFileIds).toEqual(['p-2', 'p-1', 'p-3']);
+    });
+    composeRender.unmount();
+
+    // 2. ReviewsPage 상세 시트에서 '순서 변경' -> 사진 3(p-3) 대표 설정 -> '순서 저장'
+    render(
+      <MemoryRouter initialEntries={['/?review=photo-order-rev']}>
+        <ReviewsPage />
+      </MemoryRouter>,
+    );
+
+    const dialog = screen.getByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: /순서 변경/ }));
+    await user.click(within(dialog).getByRole('button', { name: '사진 3 대표로 설정' }));
+    await user.click(within(dialog).getByRole('button', { name: '순서 저장' }));
+
+    await waitFor(() => {
+      const updated = useTheaterStore
+        .getState()
+        .db?.reviews.find((r) => r.id === 'photo-order-rev');
+      expect(updated?.photoFileIds).toEqual(['p-3', 'p-2', 'p-1']);
+    });
   });
 });

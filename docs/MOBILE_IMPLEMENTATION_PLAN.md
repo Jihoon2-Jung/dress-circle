@@ -1,7 +1,7 @@
 # JH Dress Circle — 모바일 앱(iOS 중심 · Android 선행 호환) 전환 마스터 구현 계획 (`MOBILE_IMPLEMENTATION_PLAN`)
 
 > **연관 문서 (모바일 시리즈):**
-> - **상태:** **Phase 1~4 (M1~M3 코드·iOS 스캐폴딩·CI 전체) 완료 · M4 운영 설정 및 iPhone 실기기 E2E 검증 대기** (`npm run typecheck` 0오류, Vitest 10개 스위트 86건 + Python unittest 7건 = 총 93건 통과, 웹 PWA + Capacitor 듀얼 빌드 · `npx cap sync ios` · `plutil -lint` · Actions YAML/Bash 문법 검증 통과)
+> - **상태:** **Phase 1~4 (M1~M3 코드·iOS 스캐폴딩·CI 전체) 완료 · M4 운영 설정 및 iPhone 실기기 E2E 검증 대기** (`npm run typecheck` 0오류, Vitest 10개 스위트 87건 + Python unittest 7건 = 총 94건 통과, 웹 PWA + Capacitor 듀얼 빌드 · `npx cap sync ios` · `plutil -lint` · Actions YAML/Bash 문법 검증 통과)
 > - **마스터 구현 계획:** `MOBILE_IMPLEMENTATION_PLAN.md` (본 문서)
 > - **iOS 개발 상세 작업지시서 (AI 구현용):** [SPEC_MOBILE_IOS.md](./SPEC_MOBILE_IOS.md)
 > - **기존 웹앱 명세:** [SPEC_1_UI_ARCH.md](./SPEC_1_UI_ARCH.md) · [SPEC_2_DATA_EXEC.md](./SPEC_2_DATA_EXEC.md) · [IMPLEMENTATION_PLAN.md](./IMPLEMENTATION_PLAN.md)

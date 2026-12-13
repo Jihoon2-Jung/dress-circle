@@ -54,6 +54,7 @@ export function ReviewsPage() {
   const resetSearchFilter = useTheaterStore((s) => s.resetSearchFilter);
   const deleteReview = useTheaterStore((s) => s.deleteReview);
   const attachPhotosToReview = useTheaterStore((s) => s.attachPhotosToReview);
+  const reorderReviewPhotos = useTheaterStore((s) => s.reorderReviewPhotos);
   const showToast = useTheaterStore((s) => s.showToast);
 
   const reviews = db?.reviews ?? [];
@@ -335,6 +336,19 @@ export function ReviewsPage() {
       );
     } finally {
       setUploadingPhotoReviewId(null);
+    }
+  };
+
+  const handleReorderPhotos = async (review: TheaterReview, nextPhotoFileIds: string[]) => {
+    try {
+      await reorderReviewPhotos(review.id, nextPhotoFileIds);
+      showToast('관극 사진 순서를 저장했습니다.', 'ok');
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : '사진 순서 저장 중 오류가 발생했습니다.',
+        'danger',
+      );
+      throw err;
     }
   };
 
@@ -744,6 +758,7 @@ export function ReviewsPage() {
           selectedReview ? uploadingPhotoReviewId === selectedReview.id : false
         }
         onQuickAddPhotos={handleQuickAddPhotos}
+        onReorderPhotos={handleReorderPhotos}
         onCopied={(title) =>
           showToast(`‘${title}’ 후기를 클립보드에 복사했습니다.`, 'ok')
         }

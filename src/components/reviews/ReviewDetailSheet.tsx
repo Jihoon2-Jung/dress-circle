@@ -1,4 +1,5 @@
 import {
+  ArrowLeftRight,
   Check,
   ClipboardCopy,
   History,
@@ -11,6 +12,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BottomSheet } from '@/components/common/BottomSheet';
 import { PhotoLightbox, ReviewPhotoThumb } from '@/components/common/PhotoLightbox';
+import { SortablePhotoGrid } from '@/components/common/SortablePhotoGrid';
 import { SimilarReviewsPanel } from '@/components/reviews/SimilarReviewsPanel';
 import { getRewatchHistory } from '@/services/analytics/archiveCalculator';
 import { copyTextToClipboard } from '@/services/formatter/clipboard';
@@ -31,6 +33,7 @@ interface ReviewDetailSheetProps {
   onRequestDelete: (review: TheaterReview) => void;
   uploadingPhotos?: boolean;
   onQuickAddPhotos?: (review: TheaterReview) => Promise<void> | void;
+  onReorderPhotos?: (review: TheaterReview, nextPhotoFileIds: string[]) => Promise<void> | void;
   onCopied?: (title: string) => void;
 }
 
@@ -55,19 +58,27 @@ export function ReviewDetailSheet({
   onRequestDelete,
   uploadingPhotos = false,
   onQuickAddPhotos,
+  onReorderPhotos,
   onCopied,
 }: ReviewDetailSheetProps) {
   const [lightboxFileId, setLightboxFileId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [reorderingPhotos, setReorderingPhotos] = useState(false);
+  const [draftPhotoOrder, setDraftPhotoOrder] = useState<string[]>([]);
+  const [savingPhotoOrder, setSavingPhotoOrder] = useState(false);
   const copiedTimerRef = useRef<number | null>(null);
+
+  const reviewPhotoIdsKey = (review?.photoFileIds ?? []).join(',');
 
   useEffect(() => {
     setCopied(false);
+    setReorderingPhotos(false);
+    setDraftPhotoOrder(review?.photoFileIds ?? []);
     if (copiedTimerRef.current !== null) {
       window.clearTimeout(copiedTimerRef.current);
       copiedTimerRef.current = null;
     }
-  }, [review?.id]);
+  }, [review?.id, reviewPhotoIdsKey]);
 
   useEffect(() => {
     return () => {
@@ -102,6 +113,29 @@ export function ReviewDetailSheet({
         setCopied(false);
         copiedTimerRef.current = null;
       }, 1800);
+    }
+  };
+
+  const reviewPhotos = review.photoFileIds ?? [];
+  const photoOrderChanged =
+    reorderingPhotos &&
+    draftPhotoOrder.length === reviewPhotos.length &&
+    draftPhotoOrder.some((id, idx) => id !== reviewPhotos[idx]);
+
+  const handleSavePhotoOrder = async () => {
+    if (!onReorderPhotos || savingPhotoOrder) return;
+    if (!photoOrderChanged) {
+      setReorderingPhotos(false);
+      return;
+    }
+    setSavingPhotoOrder(true);
+    try {
+      await onReorderPhotos(review, draftPhotoOrder);
+      setReorderingPhotos(false);
+    } catch {
+      // 에러 토스트는 호출 측에서 표시 — 사용자가 정한 순서는 유지
+    } finally {
+      setSavingPhotoOrder(false);
     }
   };
 
@@ -191,34 +225,91 @@ export function ReviewDetailSheet({
           )}
 
           {/* 사진 갤러리 또는 사진 업로드 유도 */}
-          {review.photoFileIds && review.photoFileIds.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-2">
-              {review.photoFileIds.map((fid, idx) => (
-                <ReviewPhotoThumb
-                  key={fid}
-                  fileId={fid}
-                  alt={`${review.title} 사진 ${idx + 1}`}
-                  sizeClass="h-20 w-20"
-                  onClick={() => setLightboxFileId(fid)}
-                />
-              ))}
-              {onQuickAddPhotos && (
-                <button
-                  type="button"
-                  disabled={uploadingPhotos}
-                  onClick={() => void onQuickAddPhotos(review)}
-                  className="flex h-20 w-20 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-subtle bg-elevated/50 text-secondary transition-colors hover:border-velvet/50 hover:bg-velvet/5 hover:text-velvet disabled:opacity-50"
-                  aria-label="사진 더 추가하기"
-                >
-                  {uploadingPhotos ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <ImagePlus className="h-4 w-4" />
-                  )}
-                  <span className="text-[11px] font-bold">
-                    {uploadingPhotos ? '업로드' : '사진 추가'}
+          {reviewPhotos.length > 0 ? (
+            <div className="space-y-2.5">
+              {reviewPhotos.length >= 2 && onReorderPhotos && (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold tabular-nums text-secondary">
+                    첨부 사진 {reviewPhotos.length}장
                   </span>
-                </button>
+                  {reorderingPhotos ? (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={savingPhotoOrder}
+                        onClick={() => {
+                          setDraftPhotoOrder(reviewPhotos);
+                          setReorderingPhotos(false);
+                        }}
+                        className="rounded-lg border border-subtle bg-surface px-2.5 py-1 text-[11px] font-semibold text-secondary hover:text-primary disabled:opacity-50"
+                      >
+                        취소
+                      </button>
+                      <button
+                        type="button"
+                        disabled={savingPhotoOrder || !photoOrderChanged}
+                        onClick={() => void handleSavePhotoOrder()}
+                        className="rounded-lg bg-velvet px-2.5 py-1 text-[11px] font-bold text-white hover:bg-velvet-hover disabled:opacity-50"
+                      >
+                        {savingPhotoOrder ? '저장 중...' : '순서 저장'}
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDraftPhotoOrder(reviewPhotos);
+                        setReorderingPhotos(true);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-subtle bg-elevated px-2.5 py-1 text-[11px] font-bold text-primary transition-colors hover:border-velvet/40 hover:text-velvet"
+                    >
+                      <ArrowLeftRight className="h-3 w-3" />
+                      순서 변경
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {reorderingPhotos ? (
+                <SortablePhotoGrid
+                  photoFileIds={draftPhotoOrder}
+                  altPrefix={`${review.title} 사진`}
+                  disabled={savingPhotoOrder}
+                  onReorder={setDraftPhotoOrder}
+                  onOpenLightbox={(fid) => setLightboxFileId(fid)}
+                />
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  {reviewPhotos.map((fid, idx) => (
+                    <ReviewPhotoThumb
+                      key={fid}
+                      fileId={fid}
+                      alt={`${review.title} 사진 ${idx + 1}`}
+                      sizeClass="h-20 w-20"
+                      badge={reviewPhotos.length >= 2 && idx === 0 ? '대표' : undefined}
+                      badgeTone="velvet"
+                      onClick={() => setLightboxFileId(fid)}
+                    />
+                  ))}
+                  {onQuickAddPhotos && (
+                    <button
+                      type="button"
+                      disabled={uploadingPhotos}
+                      onClick={() => void onQuickAddPhotos(review)}
+                      className="flex h-20 w-20 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-subtle bg-elevated/50 text-secondary transition-colors hover:border-velvet/50 hover:bg-velvet/5 hover:text-velvet disabled:opacity-50"
+                      aria-label="사진 더 추가하기"
+                    >
+                      {uploadingPhotos ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <ImagePlus className="h-4 w-4" />
+                      )}
+                      <span className="text-[11px] font-bold">
+                        {uploadingPhotos ? '업로드' : '사진 추가'}
+                      </span>
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           ) : (

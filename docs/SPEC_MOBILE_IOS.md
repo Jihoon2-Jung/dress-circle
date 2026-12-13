@@ -1,7 +1,7 @@
 # JH Dress Circle — iOS 네이티브 앱 개발 상세 작업지시서 (`SPEC_MOBILE_IOS`)
 
 > **문서 안내:** 본 문서는 [MOBILE_IMPLEMENTATION_PLAN.md](./MOBILE_IMPLEMENTATION_PLAN.md)의 실행 명세서이며, **AI 코딩 에이전트가 이 문서 단독으로 M1~M3을 오차 없이 구현·검증**할 수 있도록 파일별 정확한 경로, 심볼명, 전체 코드, 기존 파일 수정 지점, 함정(Pitfalls) 및 검증 명령을 정의합니다.
-> - **상태:** **Phase 1~4 (M1~M3 구현 전체) 완료 · M4 운영 설정 및 실기기 E2E 대기** (Phase 1 기반 설정 + Phase 2 네이티브 코어 서비스 + Phase 3 스토어·UI/UX 하드닝·테스트 + Phase 4 `ios/` SPM 스캐폴딩·Swift·`xcconfig`·`Info.plist`·`project.pbxproj`·불투명 1024px AppIcon & 2732px Splash·`.github/workflows/ios-ipa.yml` 완료 · `npm run typecheck` 0오류 · Vitest 10스위트 86건 + Python 7건 · `npx cap sync ios` · `plutil -lint` 통과)
+> - **상태:** **Phase 1~4 (M1~M3 구현 전체) 완료 · M4 운영 설정 및 실기기 E2E 대기** (Phase 1 기반 설정 + Phase 2 네이티브 코어 서비스 + Phase 3 스토어·UI/UX 하드닝·테스트 + Phase 4 `ios/` SPM 스캐폴딩·Swift·`xcconfig`·`Info.plist`·`project.pbxproj`·불투명 1024px AppIcon & 2732px Splash·`.github/workflows/ios-ipa.yml` 완료 · `npm run typecheck` 0오류 · Vitest 10스위트 87건 + Python 7건 · `npx cap sync ios` · `plutil -lint` 통과)
 > - **연관 문서:** [MOBILE_IMPLEMENTATION_PLAN.md](./MOBILE_IMPLEMENTATION_PLAN.md) · [SPEC_1_UI_ARCH.md](./SPEC_1_UI_ARCH.md) · [SPEC_2_DATA_EXEC.md](./SPEC_2_DATA_EXEC.md)
 
 ---

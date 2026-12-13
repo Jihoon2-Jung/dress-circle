@@ -294,6 +294,10 @@ interface TheaterStoreState {
     reviewId: string,
     files: File[],
   ) => Promise<{ addedCount: number; failedCount: number; updatedReview: TheaterReview }>;
+  reorderReviewPhotos: (
+    reviewId: string,
+    orderedPhotoFileIds: string[],
+  ) => Promise<TheaterReview>;
   deleteReviewPhoto: (fileId: string) => Promise<void>;
   uploadPhotoBundle: (
     files: File[],
@@ -1531,6 +1535,54 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
         failedCount,
         updatedReview: updated,
       };
+    },
+
+    reorderReviewPhotos: async (reviewId, orderedPhotoFileIds) => {
+      const currentDb = get().db;
+      if (!currentDb) {
+        throw new Error('데이터베이스가 초기화되지 않았습니다.');
+      }
+      const existing = currentDb.reviews.find((r) => r.id === reviewId);
+      if (!existing) {
+        throw new Error('사진 순서를 변경할 관극 후기를 찾을 수 없습니다.');
+      }
+
+      const currentIds = existing.photoFileIds ?? [];
+      if (currentIds.length !== orderedPhotoFileIds.length) {
+        throw new Error('사진 목록 개수가 일치하지 않습니다.');
+      }
+      const currentSet = new Set(currentIds);
+      const nextSet = new Set(orderedPhotoFileIds);
+      if (
+        nextSet.size !== currentSet.size ||
+        orderedPhotoFileIds.some((id) => !currentSet.has(id))
+      ) {
+        throw new Error('사진 목록이 변경되어 순서를 저장할 수 없습니다.');
+      }
+
+      const unchanged = currentIds.every((id, idx) => id === orderedPhotoFileIds[idx]);
+      if (unchanged) {
+        return existing;
+      }
+
+      const nowIso = new Date().toISOString();
+      const updated = parseTheaterReview({
+        ...existing,
+        photoFileIds: [...orderedPhotoFileIds],
+        updatedAt: nowIso,
+      });
+
+      const nextDb: TheaterDatabase = {
+        ...currentDb,
+        metadata: {
+          ...currentDb.metadata,
+          lastModifiedAt: nowIso,
+        },
+        reviews: currentDb.reviews.map((r) => (r.id === reviewId ? updated : r)),
+      };
+
+      await commitDbMutation(nextDb);
+      return updated;
     },
 
     deleteReviewPhoto: async (fileId) => {

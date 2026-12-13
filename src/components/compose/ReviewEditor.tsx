@@ -9,7 +9,8 @@ import {
   X,
 } from 'lucide-react';
 import { useState } from 'react';
-import { PhotoLightbox, ReviewPhotoThumb } from '@/components/common/PhotoLightbox';
+import { PhotoLightbox } from '@/components/common/PhotoLightbox';
+import { SortablePhotoGrid } from '@/components/common/SortablePhotoGrid';
 import { AutoCompleteInput } from '@/components/compose/AutoCompleteInput';
 import { RewatchBanner } from '@/components/compose/RewatchBanner';
 import type { AutocompleteCatalog } from '@/services/analytics/archiveCalculator';
@@ -646,18 +647,13 @@ export function ReviewEditor({
           </div>
 
           {draft.photoFileIds.length > 0 && (
-            <div className="flex flex-wrap gap-2">
-              {draft.photoFileIds.map((fid, idx) => (
-                <ReviewPhotoThumb
-                  key={fid}
-                  fileId={fid}
-                  alt={`첨부 사진 ${idx + 1}`}
-                  sizeClass="h-20 w-20"
-                  onClick={() => setLightboxFileId(fid)}
-                  onRemove={() => void handleRemovePhoto(fid)}
-                />
-              ))}
-            </div>
+            <SortablePhotoGrid
+              photoFileIds={draft.photoFileIds}
+              altPrefix="첨부 사진"
+              onReorder={(nextIds) => setField('photoFileIds', nextIds)}
+              onOpenLightbox={(fid) => setLightboxFileId(fid)}
+              onRemove={(fid) => void handleRemovePhoto(fid)}
+            />
           )}
         </div>
       </section>

@@ -684,6 +684,8 @@ interface ReviewPhotoThumbProps {
   alt?: string;
   sizeClass?: string;
   lazy?: boolean;
+  badge?: string;
+  badgeTone?: 'velvet' | 'neutral';
   onClick?: () => void;
   onRemove?: () => void;
 }
@@ -693,6 +695,8 @@ export function ReviewPhotoThumb({
   alt = '관극 사진',
   sizeClass = 'h-16 w-16',
   lazy = true,
+  badge,
+  badgeTone = 'neutral',
   onClick,
   onRemove,
 }: ReviewPhotoThumbProps) {
@@ -763,6 +767,15 @@ export function ReviewPhotoThumb({
                   : '로딩'}
           </span>
         </div>
+      )}
+      {badge && (
+        <span
+          className={`pointer-events-none absolute left-1 top-1 rounded-md px-1.5 py-0.5 text-[10px] font-bold leading-none tabular-nums text-white shadow-sm ${
+            badgeTone === 'velvet' ? 'bg-velvet' : 'bg-black/65'
+          }`}
+        >
+          {badge}
+        </span>
       )}
       {onRemove && (
         <button
