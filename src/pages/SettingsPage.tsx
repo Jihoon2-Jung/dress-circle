@@ -279,7 +279,7 @@ export function SettingsPage() {
   };
 
   const handleManualPull = async () => {
-    const changed = await pullFromRemote();
+    const changed = await pullFromRemote({ skipModifiedTimeCheck: true });
     if (!changed) {
       const { syncStatus: nextStatus, syncError } = useTheaterStore.getState();
       if (nextStatus === 'auth_required' || nextStatus === 'error') {

@@ -76,7 +76,7 @@ export function SyncBadge() {
     return (
       <button
         type="button"
-        onClick={() => void pullFromRemote()}
+        onClick={() => void pullFromRemote({ skipModifiedTimeCheck: true })}
         className="inline-flex items-center gap-1.5 rounded-full border border-status-danger/30 bg-status-danger/10 px-2.5 py-1 text-[11px] font-semibold text-status-danger"
       >
         <RefreshCw className="h-3.5 w-3.5" />
@@ -88,9 +88,9 @@ export function SyncBadge() {
   return (
     <button
       type="button"
-      onClick={() => void pullFromRemote()}
+      onClick={() => void pullFromRemote({ skipModifiedTimeCheck: true })}
       className="inline-flex items-center gap-1.5 rounded-full border border-status-ok/30 bg-status-ok/10 px-2.5 py-1 text-[11px] font-semibold text-status-ok transition-colors hover:bg-status-ok/20"
-      title="Google Drive와 동기화됨 (클릭 시 새로고침)"
+      title="Google Drive와 동기화됨 (클릭 시 원격 최신본 다시 불러오기)"
     >
       <CheckCircle2 className="h-3.5 w-3.5" />
       동기화됨

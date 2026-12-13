@@ -9,6 +9,7 @@ import {
   FileClock,
   FilePlus2,
   PenSquare,
+  RefreshCw,
   RotateCcw,
   Save,
   Trash2,
@@ -212,6 +213,7 @@ export function ComposePage() {
   const saveDraft = useTheaterStore((s) => s.saveDraft);
   const deleteDraft = useTheaterStore((s) => s.deleteDraft);
   const publishDraftAsReview = useTheaterStore((s) => s.publishDraftAsReview);
+  const pullFromRemote = useTheaterStore((s) => s.pullFromRemote);
   const uploadReviewPhoto = useTheaterStore((s) => s.uploadReviewPhoto);
   const deleteReviewPhoto = useTheaterStore((s) => s.deleteReviewPhoto);
   const showToast = useTheaterStore((s) => s.showToast);
@@ -241,6 +243,7 @@ export function ComposePage() {
   const [mobileTab, setMobileTab] = useState<'edit' | 'preview'>('edit');
   const [saving, setSaving] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
+  const [syncingDrafts, setSyncingDrafts] = useState(false);
   const [deletingDraft, setDeletingDraft] = useState(false);
   const [lastDraftSavedAt, setLastDraftSavedAt] = useState<string | null>(
     () => editingCloudDraft?.updatedAt ?? null,
@@ -671,6 +674,31 @@ export function ComposePage() {
                 <FileClock className="h-3 w-3" />
                 임시저장 이어쓰기
               </span>
+            )}
+            {!editId && cloudDrafts.length === 0 && (
+              <button
+                type="button"
+                disabled={syncingDrafts || storageMode !== 'google_drive'}
+                onClick={() => {
+                  if (storageMode !== 'google_drive' || syncingDrafts) return;
+                  setSyncingDrafts(true);
+                  void pullFromRemote({ skipModifiedTimeCheck: true }).finally(() => {
+                    setSyncingDrafts(false);
+                  });
+                }}
+                title={
+                  storageMode === 'google_drive'
+                    ? '다른 기기에서 임시저장한 글이 있는지 Google Drive에서 다시 불러옵니다'
+                    : '임시저장함이 비어 있습니다'
+                }
+                className="inline-flex items-center gap-1 rounded-full border border-subtle bg-elevated px-2.5 py-0.5 text-[11px] font-semibold text-secondary transition-colors hover:border-spotlight/40 hover:text-primary disabled:cursor-default disabled:opacity-80"
+              >
+                <FileClock className="h-3 w-3" />
+                <span>임시저장함 0편</span>
+                {storageMode === 'google_drive' && (
+                  <RefreshCw className={`h-2.5 w-2.5 ${syncingDrafts ? 'animate-spin' : ''}`} />
+                )}
+              </button>
             )}
           </div>
           <p className="mt-0.5 text-xs text-secondary">

@@ -6,6 +6,8 @@ import type {
 } from '@/types/schema';
 import type { BackupSnapshot, StorageMode } from './types';
 
+export const CACHE_SCHEMA_REVISION = 2;
+
 export interface CachedAppState {
   id: 'singleton';
   data: TheaterDatabase | null;
@@ -16,6 +18,7 @@ export interface CachedAppState {
   hasUnsyncedEmbeddings: boolean;
   storageMode: StorageMode;
   authUserEmail?: string | null;
+  cacheRevision?: number;
   updatedAt: string;
 }
 

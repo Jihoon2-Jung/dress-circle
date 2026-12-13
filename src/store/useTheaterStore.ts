@@ -45,6 +45,7 @@ import {
   sharedGoogleDriveAdapter,
 } from '@/services/storage/googleDriveAdapter';
 import {
+  CACHE_SCHEMA_REVISION,
   clearAllComposeDrafts,
   clearAllLocalBackups,
   clearCachedEmbeddings,
@@ -258,7 +259,11 @@ interface TheaterStoreState {
   startLocalTestMode: (initialDb?: TheaterDatabase) => Promise<void>;
   signOutAndReset: () => Promise<void>;
 
-  pullFromRemote: (options?: { silent?: boolean; force?: boolean }) => Promise<boolean>;
+  pullFromRemote: (options?: {
+    silent?: boolean;
+    force?: boolean;
+    skipModifiedTimeCheck?: boolean;
+  }) => Promise<boolean>;
   flushPendingChanges: (options?: { forceOverwrite?: boolean }) => Promise<boolean>;
   syncOnForegroundResume: (options?: { force?: boolean }) => Promise<void>;
 
@@ -310,6 +315,7 @@ interface TheaterStoreState {
 
 export const useTheaterStore = create<TheaterStoreState>((set, get) => {
   let lastRemoteSyncCheckAt = 0;
+  let pendingSchemaCacheRefresh = false;
   const RESUME_SYNC_THROTTLE_MS = 30_000;
 
   const persistLocalSnapshot = async () => {
@@ -323,6 +329,7 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
       hasUnsyncedEmbeddings: state.hasUnsyncedEmbeddings,
       storageMode: state.storageMode,
       authUserEmail: state.authUserEmail,
+      cacheRevision: pendingSchemaCacheRefresh ? 1 : CACHE_SCHEMA_REVISION,
     });
   };
 
@@ -478,6 +485,14 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
 
       const mode: StorageMode = cached?.storageMode ?? 'local_test';
       const dirty = Boolean(cached?.hasUnsyncedChanges);
+      // 구 버전 스키마 캐시(예: drafts 필드 도입 전 Zod가 drafts를 제거한 상태로 modifiedTime만 기록한 경우)는
+      // modifiedTime이 같더라도 1회 강제 전체 재다운로드해 누락 필드를 복구한다.
+      pendingSchemaCacheRefresh = Boolean(
+        parsedDb &&
+          mode === 'google_drive' &&
+          !dirty &&
+          (cached?.cacheRevision ?? 1) < CACHE_SCHEMA_REVISION,
+      );
 
       if (isNativeAuth()) {
         const alreadyValid = isTokenValid();
@@ -593,6 +608,7 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
     connectGoogleDrive: async () => {
       const prevMode = get().storageMode;
       const prevLocalDb = get().db;
+      pendingSchemaCacheRefresh = false;
 
       const authResult = await requestGoogleSignIn('consent');
       set((s) => ({
@@ -706,6 +722,7 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
     },
 
     startLocalTestMode: async (initialDb?: TheaterDatabase) => {
+      pendingSchemaCacheRefresh = false;
       const targetDb = initialDb
         ? parseTheaterDatabase(initialDb)
         : get().db ?? createEmptyTheaterDatabase();
@@ -752,6 +769,7 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
       ]);
       mutationRevision += 1;
       lastRemoteSyncCheckAt = 0;
+      pendingSchemaCacheRefresh = false;
       set({
         db: null,
         embeddingIndex: createEmptyEmbeddingIndex(),
@@ -803,7 +821,14 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
         }
 
         const remoteMod = await adapter.getFileModifiedTime(targetFileId);
-        if (!options.force && remoteMod && remoteMod === state.lastSyncedModifiedTime) {
+        const shouldSkipModifiedTimeCheck = Boolean(
+          options.force || options.skipModifiedTimeCheck || pendingSchemaCacheRefresh,
+        );
+        if (
+          !shouldSkipModifiedTimeCheck &&
+          remoteMod &&
+          remoteMod === state.lastSyncedModifiedTime
+        ) {
           set({ syncStatus: 'synced', syncError: null });
           lastRemoteSyncCheckAt = Date.now();
           syncNativeAuthStateIfNeeded();
@@ -814,6 +839,7 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
         if (!options.force && (mutationRevision !== startRevision || get().hasUnsyncedChanges)) {
           return false;
         }
+        pendingSchemaCacheRefresh = false;
 
         let nextEmbeddings = get().embeddingIndex;
         let nextEmbFileId = get().embeddingsFileId;

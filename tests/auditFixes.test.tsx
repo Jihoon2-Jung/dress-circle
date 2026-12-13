@@ -7,6 +7,7 @@ import { ReviewPhotoThumb } from '@/components/common/PhotoLightbox';
 import { SmartPasteModal } from '@/components/compose/SmartPasteModal';
 import { ComposePage } from '@/pages/ComposePage';
 import { ReviewsPage } from '@/pages/ReviewsPage';
+import * as googleAuth from '@/services/auth/googleAuth';
 import {
   WEB_GIS_SESSION_STORAGE_KEY,
   WebGisAuthAdapter,
@@ -16,8 +17,13 @@ import * as photoPicker from '@/services/media/photoPicker';
 import * as embeddingClient from '@/services/search/embeddingClient';
 import * as localCache from '@/services/storage/localCache';
 import { LocalOnlyAdapter } from '@/services/storage/localOnlyAdapter';
+import type { StorageAdapter } from '@/services/storage/types';
 import { setStorageAdaptersForTest, useTheaterStore } from '@/store/useTheaterStore';
-import { createEmptyTheaterDatabase, parseTheaterReview } from '@/types/validation';
+import {
+  createEmptyTheaterDatabase,
+  parseTheaterDraft,
+  parseTheaterReview,
+} from '@/types/validation';
 
 function makeReview(overrides: Partial<Parameters<typeof parseTheaterReview>[0]> = {}) {
   return parseTheaterReview({
@@ -502,5 +508,101 @@ describe('웹앱 감사 패치 회귀 테스트 (auditFixes)', () => {
     await adapter.signOut();
     expect(adapter.hasValidToken()).toBe(false);
     expect(store.has(WEB_GIS_SESSION_STORAGE_KEY)).toBe(false);
+  });
+
+  it('구 스키마 캐시(cacheRevision 누락 · drafts 누락)가 동일 modifiedTime을 보유해도 hydrate/수동 동기화로 원격 drafts를 복구한다', async () => {
+    const sharedModTime = '2026-12-13T10:30:00.000Z';
+    const legacyCachedDb = createEmptyTheaterDatabase();
+    legacyCachedDb.reviews = [makeReview()];
+
+    const remoteFullDb = {
+      ...legacyCachedDb,
+      drafts: [
+        parseTheaterDraft({
+          id: 'iphone-draft-1',
+          title: '아이폰에서 적은 임시저장',
+          watchedDate: '2026-12-13',
+          personalCode: '18',
+          showTime: '15:00',
+          venue: '',
+          selectionReason: '',
+          critique: { directionAndScript: '맥에서 이어쓸 초안', acting: '', stagecraft: '' },
+          postscripts: [],
+          hashtags: [],
+          hideHashtagsOnCopy: false,
+          internalThemes: [],
+          createdAt: sharedModTime,
+          updatedAt: sharedModTime,
+        }),
+      ],
+    };
+
+    const loadDbSpy = vi.fn().mockResolvedValue({
+      data: remoteFullDb,
+      modifiedTime: sharedModTime,
+    });
+    const fakeDriveAdapter: StorageAdapter = {
+      ensureWorkspace: vi.fn().mockResolvedValue({
+        rootFolderId: 'root-1',
+        backupFolderId: 'bak-1',
+        photoFolderId: 'pho-1',
+      }),
+      findDbFile: vi.fn().mockResolvedValue({ fileId: 'drive-db-1', modifiedTime: sharedModTime }),
+      loadDb: loadDbSpy,
+      saveDb: vi.fn(),
+      getFileModifiedTime: vi.fn().mockResolvedValue(sharedModTime),
+      findEmbeddingsFile: vi.fn().mockResolvedValue(null),
+      loadEmbeddings: vi.fn(),
+      saveEmbeddings: vi.fn(),
+      listBackups: vi.fn().mockResolvedValue([]),
+      createBackup: vi.fn(),
+      loadBackup: vi.fn(),
+      uploadPhoto: vi.fn(),
+      downloadPhoto: vi.fn(),
+      deletePhoto: vi.fn(),
+    };
+
+    setStorageAdaptersForTest({ drive: fakeDriveAdapter });
+    vi.spyOn(googleAuth, 'isNativeAuth').mockReturnValue(false);
+    vi.spyOn(googleAuth, 'isTokenValid').mockReturnValue(true);
+    vi.spyOn(googleAuth, 'getAuthUserEmail').mockReturnValue('tester@example.com');
+    vi.spyOn(localCache, 'loadCachedState').mockResolvedValue({
+      id: 'singleton',
+      data: legacyCachedDb,
+      fileId: 'drive-db-1',
+      lastSyncedModifiedTime: sharedModTime,
+      hasUnsyncedChanges: false,
+      embeddingsFileId: null,
+      hasUnsyncedEmbeddings: false,
+      storageMode: 'google_drive',
+      authUserEmail: 'tester@example.com',
+      // 구 버전 캐시(cacheRevision 없음)
+      updatedAt: sharedModTime,
+    });
+    const saveCachedSpy = vi.spyOn(localCache, 'saveCachedState').mockResolvedValue();
+
+    await useTheaterStore.getState().hydrate();
+
+    // 1. modifiedTime이 동일해도 구 스키마 캐시 업그레이드 감지로 원격 전체를 재다운로드해 drafts를 복구
+    await waitFor(() => {
+      expect(loadDbSpy).toHaveBeenCalledTimes(1);
+      expect(useTheaterStore.getState().db?.drafts).toHaveLength(1);
+      expect(useTheaterStore.getState().db?.drafts?.[0].title).toBe('아이폰에서 적은 임시저장');
+    });
+    expect(saveCachedSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ cacheRevision: localCache.CACHE_SCHEMA_REVISION }),
+    );
+
+    // 2. 복구 완료 후 백그라운드 silent pull은 modifiedTime 동일 시 불필요한 재다운로드를 생략
+    const silentChanged = await useTheaterStore.getState().pullFromRemote({ silent: true });
+    expect(silentChanged).toBe(false);
+    expect(loadDbSpy).toHaveBeenCalledTimes(1);
+
+    // 3. 사용자가 수동 동기화(skipModifiedTimeCheck: true)를 누르면 원격 최신본을 다시 불러온다
+    const manualChanged = await useTheaterStore
+      .getState()
+      .pullFromRemote({ skipModifiedTimeCheck: true });
+    expect(manualChanged).toBe(true);
+    expect(loadDbSpy).toHaveBeenCalledTimes(2);
   });
 });

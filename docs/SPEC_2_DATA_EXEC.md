@@ -189,7 +189,7 @@ export interface TheaterEmbeddingIndex {
 형제 프로젝트 `../JH_Wine_Forest` 의 검증된 무결성 패턴을 그대로 이식한다:
 * **Drive 폴더:** `JH_Dress_Circle/` (내부: `theater_db.json`, `theater_embeddings.json`, `backups/theater_db_YYYY-MM-DD.json`, `photos/`)
 * **Write Mutex 직렬화 (`SyncEngine`):** `mutationRevision` 기반 지연 스냅샷 플러시, 단건 `getFileModifiedTime` 사전 충돌 검사, 7일 주간 자동 백업 선행 업로드, 복원 전 `pre_restore` 대피 백업.
-* **오프라인 캐시 (`localCache.ts`):** IndexedDB에 `appState`, `embeddings`, `localBackups`, `photoCache`, `composeDraft` 저장. `hasUnsyncedChanges` 상태일 때 자동 Pull 덮어쓰기 차단.
+* **오프라인 캐시 (`localCache.ts`):** IndexedDB에 `appState`(`CACHE_SCHEMA_REVISION` 스키마 캐시 버전 포함), `embeddings`, `localBackups`, `photoCache`, `composeDraft` 저장. `hasUnsyncedChanges` 상태일 때 자동 Pull 덮어쓰기 차단. 구 스키마 캐시에서 업그레이드될 때(예: 구 버전 PWA가 `drafts`를 제외한 채 `modifiedTime`만 기록한 경우)는 `modifiedTime`이 같더라도 1회 자동 전체 재조회하며, 상단 `동기화됨` 배지 및 설정 수동 동기화 클릭 시에도 `skipModifiedTimeCheck`로 원격 최신본을 즉시 불러온다.
 
 ---
 
@@ -316,7 +316,7 @@ JH_Dress_Circle/
 
 ## 8. 최종 완료 기준 (Definition of Done)
 
-- [x] `npm run typecheck`, `npm run test` (10 스위트 85건), `npm run build` (PWA `dist/sw.js` 포함) 및 `npm run build:mobile` (Capacitor 번들), Python 단위 테스트 (7건) 100% 통과
+- [x] `npm run typecheck`, `npm run test` (10 스위트 86건), `npm run build` (PWA `dist/sw.js` 포함) 및 `npm run build:mobile` (Capacitor 번들), Python 단위 테스트 (7건) 100% 통과
 - [x] **9단 작성기 → 인스타 복사** 시 별점 없이 `제목 / 날짜-개인코드 시각 (런타임분) / 극장 / 선택이유 / 한줄평 / 비평 3축 / 추천여부 / + 부록 / 해시태그(빈 줄 없이 다음 줄, 숨김 옵션 반영)` 순서로 정확히 출력
 - [x] 부정적 후기 `해시태그 생략` ON 시 DB 검색은 유지하면서 복사본에서만 `#태그` 완벽 제거
 - [x] 정확한 키워드뿐 아니라 문장형·맥락 질의 시 Cloudflare Workers AI(`bge-m3`) 하이브리드 검색이 관련 후기를 상단에 추천하고, 오프라인에서도 키워드 검색으로 정상 동작
