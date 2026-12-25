@@ -248,6 +248,7 @@ export function ComposePage() {
   const [lastDraftSavedAt, setLastDraftSavedAt] = useState<string | null>(
     () => editingCloudDraft?.updatedAt ?? null,
   );
+  const [localDraftSavedAt, setLocalDraftSavedAt] = useState<string | null>(null);
   const [draftBoxOpen, setDraftBoxOpen] = useState(false);
   const [deleteDraftTarget, setDeleteDraftTarget] = useState<TheaterDraft | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -257,6 +258,12 @@ export function ComposePage() {
   // 백그라운드 Drive 동기화가 발생해도 현재 편집 중인 드래프트가 덮어씌워지지 않도록 useRef 가드 (SPEC_1 §5.3)
   const initializedKeyRef = useRef<string | null>(null);
   const draftDirtyRef = useRef(false);
+  const latestDraftRef = useRef<ComposeDraftPayload>(draft);
+  latestDraftRef.current = draft;
+  const draftKeyRef = useRef<string>(draftKey);
+  draftKeyRef.current = draftKey;
+  const autosaveTimerRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
   // 기존 저장 후기/임시저장본의 사진 삭제는 최종 저장 시점까지 지연(취소/초기화 시 Drive 원본 유실 방지)
   const pendingRemovedPhotoIdsRef = useRef<Set<string>>(new Set());
   // 이번 편집 세션에서 새로 올린 사진 추적 (초기화 시 고아 파일 정리)
@@ -266,9 +273,14 @@ export function ComposePage() {
     if (initializedKeyRef.current === draftKey) return;
     initializedKeyRef.current = draftKey;
     draftDirtyRef.current = false;
+    if (autosaveTimerRef.current !== null) {
+      window.clearTimeout(autosaveTimerRef.current);
+      autosaveTimerRef.current = null;
+    }
     pendingRemovedPhotoIdsRef.current = new Set();
     sessionUploadedPhotoIdsRef.current = new Set();
     setValidationError(null);
+    setLocalDraftSavedAt(null);
 
     let cancelled = false;
     const baseDraft = editingTarget
@@ -294,6 +306,7 @@ export function ComposePage() {
         }
       }
       setDraft(saved.payload);
+      setLocalDraftSavedAt(saved.updatedAt);
     });
 
     return () => {
@@ -305,10 +318,52 @@ export function ComposePage() {
   useEffect(() => {
     if (!draftDirtyRef.current) return;
     const timer = window.setTimeout(() => {
-      void saveComposeDraft(draftKey, draft);
+      autosaveTimerRef.current = null;
+      const savedAt = new Date().toISOString();
+      void saveComposeDraft(draftKey, draft).then(() => {
+        if (mountedRef.current && draftDirtyRef.current) {
+          setLocalDraftSavedAt(savedAt);
+        }
+      });
     }, 400);
-    return () => window.clearTimeout(timer);
+    autosaveTimerRef.current = timer;
+    return () => {
+      window.clearTimeout(timer);
+      if (autosaveTimerRef.current === timer) {
+        autosaveTimerRef.current = null;
+      }
+    };
   }, [draft, draftKey]);
+
+  // 언마운트 · 백그라운드 전환(visibilitychange) · pagehide 시 대기 중인 로컬 자동저장을 즉시 플러시
+  useEffect(() => {
+    mountedRef.current = true;
+    const flushNow = () => {
+      if (autosaveTimerRef.current !== null) {
+        window.clearTimeout(autosaveTimerRef.current);
+        autosaveTimerRef.current = null;
+      }
+      if (!draftDirtyRef.current) return;
+      const savedAt = new Date().toISOString();
+      void saveComposeDraft(draftKeyRef.current, latestDraftRef.current);
+      if (mountedRef.current) {
+        setLocalDraftSavedAt(savedAt);
+      }
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushNow();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', flushNow);
+    return () => {
+      mountedRef.current = false;
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', flushNow);
+      flushNow();
+    };
+  }, []);
 
   const handleDraftChange = (updater: (prev: ComposeDraftPayload) => ComposeDraftPayload) => {
     draftDirtyRef.current = true;
@@ -325,17 +380,35 @@ export function ComposePage() {
 
   const formattable = useMemo(() => draftToFormattable(draft), [draft]);
 
+  const reportValidationFailure = (message: string, fieldId?: string) => {
+    setValidationError(message);
+    setMobileTab('edit');
+    showToast(message, 'danger');
+    if (fieldId && typeof window !== 'undefined') {
+      window.setTimeout(() => {
+        const el = document.getElementById(fieldId);
+        if (el) {
+          el.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+          el.focus?.({ preventScroll: true });
+        }
+      }, 0);
+    }
+  };
+
   const buildReviewInput = (): ReviewInput | null => {
     if (!draft.title.trim()) {
-      setValidationError('1. 연극 제목을 입력해 주세요.');
+      reportValidationFailure('1. 연극 제목을 입력해 주세요.', 'review-title');
       return null;
     }
     if (!isValidCalendarDate(draft.watchedDate.trim())) {
-      setValidationError('2-a. 관람일은 실제 달력에 존재하는 YYYY-MM-DD 형식이어야 합니다.');
+      reportValidationFailure(
+        '2-a. 관람일은 실제 달력에 존재하는 YYYY-MM-DD 형식이어야 합니다.',
+        'review-date',
+      );
       return null;
     }
     if (!draft.venue.trim()) {
-      setValidationError('3. 공연장명을 입력해 주세요.');
+      reportValidationFailure('3. 공연장명을 입력해 주세요.', 'review-venue');
       return null;
     }
 
@@ -344,7 +417,10 @@ export function ComposePage() {
     if (runtimeTrimmed) {
       const parsed = Number(runtimeTrimmed);
       if (!Number.isInteger(parsed) || parsed < 1 || parsed > 1440) {
-        setValidationError('런타임은 1~1,440 사이의 정수(분)로 입력해 주세요.');
+        reportValidationFailure(
+          '런타임은 1~1,440 사이의 정수(분)로 입력해 주세요.',
+          'review-runtime',
+        );
         return null;
       }
       runtimeMin = parsed;
@@ -377,8 +453,9 @@ export function ComposePage() {
   const buildDraftInput = (): DraftInput | null => {
     const watchedDateTrimmed = draft.watchedDate.trim();
     if (watchedDateTrimmed && !isValidCalendarDate(watchedDateTrimmed)) {
-      setValidationError(
+      reportValidationFailure(
         '2-a. 관람일을 입력한 경우 실제 달력에 존재하는 YYYY-MM-DD 형식이어야 합니다.',
+        'review-date',
       );
       return null;
     }
@@ -388,7 +465,10 @@ export function ComposePage() {
     if (runtimeTrimmed) {
       const parsed = Number(runtimeTrimmed);
       if (!Number.isInteger(parsed) || parsed < 1 || parsed > 1440) {
-        setValidationError('런타임은 1~1,440 사이의 정수(분)로 입력해 주세요.');
+        reportValidationFailure(
+          '런타임은 1~1,440 사이의 정수(분)로 입력해 주세요.',
+          'review-runtime',
+        );
         return null;
       }
       runtimeMin = parsed;
@@ -421,7 +501,7 @@ export function ComposePage() {
   const handleSaveDraft = async () => {
     if (editId || saving || savingDraft) return;
     if (!hasAnyDraftContent(draft)) {
-      setValidationError('임시저장할 내용을 한 항목 이상 입력해 주세요.');
+      reportValidationFailure('임시저장할 내용을 한 항목 이상 입력해 주세요.', 'review-title');
       return;
     }
 
@@ -446,9 +526,14 @@ export function ComposePage() {
         );
       }
 
+      if (autosaveTimerRef.current !== null) {
+        window.clearTimeout(autosaveTimerRef.current);
+        autosaveTimerRef.current = null;
+      }
       const nextDraftKey = `draft:${saved.id}`;
       await clearComposeDraft(draftKey);
       draftDirtyRef.current = false;
+      setLocalDraftSavedAt(null);
       setLastDraftSavedAt(saved.updatedAt);
       setDraft(cloudDraftToComposePayload(saved));
 
@@ -502,8 +587,13 @@ export function ComposePage() {
         );
       }
 
+      if (autosaveTimerRef.current !== null) {
+        window.clearTimeout(autosaveTimerRef.current);
+        autosaveTimerRef.current = null;
+      }
       await clearComposeDraft(draftKey);
       draftDirtyRef.current = false;
+      setLocalDraftSavedAt(null);
 
       if (copyAfterSave) {
         const text = formatReviewForInstagram(saved);
@@ -584,8 +674,13 @@ export function ComposePage() {
       );
     }
 
+    if (autosaveTimerRef.current !== null) {
+      window.clearTimeout(autosaveTimerRef.current);
+      autosaveTimerRef.current = null;
+    }
     await clearComposeDraft(draftKey);
     draftDirtyRef.current = false;
+    setLocalDraftSavedAt(null);
     setDraft(
       editingTarget
         ? reviewToDraft(editingTarget)
@@ -625,6 +720,8 @@ export function ComposePage() {
         'AI 다듬기용 프롬프트를 복사했습니다. ChatGPT/Gemini에 메모와 함께 붙여넣어 주세요.',
         'ok',
       );
+    } else {
+      showToast('클립보드 복사에 실패했습니다. 다시 시도해 주세요.', 'warn');
     }
   };
 
@@ -659,9 +756,10 @@ export function ComposePage() {
   };
 
   const savedTimeText = lastDraftSavedAt ? formatTimeHm(lastDraftSavedAt) : '';
+  const localSavedTimeText = localDraftSavedAt ? formatTimeHm(localDraftSavedAt) : '';
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 pb-20 lg:pb-0">
       {/* 상단 제목 & 액션 */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -708,14 +806,19 @@ export function ComposePage() {
                 · {savedTimeText} 임시저장됨
               </span>
             )}
+            {localSavedTimeText && (
+              <span className="ml-1.5 font-semibold tabular-nums text-secondary">
+                · {localSavedTimeText} 기기 자동저장됨
+              </span>
+            )}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom,0px))] z-20 flex items-center justify-end gap-1.5 border-t border-subtle bg-surface/95 px-3 py-2.5 shadow-card-hover backdrop-blur-md lg:static lg:flex-wrap lg:justify-start lg:gap-2 lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none lg:backdrop-blur-none">
           <button
             type="button"
             onClick={() => setResetDialogOpen(true)}
-            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-subtle bg-surface px-2.5 py-2 text-xs font-semibold text-secondary hover:text-primary sm:px-3"
+            className="mr-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-subtle bg-surface px-2.5 py-2 text-xs font-semibold text-secondary hover:text-primary sm:px-3 lg:mr-0"
           >
             <RotateCcw className="h-3.5 w-3.5 shrink-0" />
             초기화
@@ -726,7 +829,7 @@ export function ComposePage() {
               type="button"
               disabled={saving || savingDraft}
               onClick={() => void handleSaveDraft()}
-              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-spotlight/40 bg-spotlight/10 px-3 py-2 text-xs font-bold text-spotlight transition-colors hover:bg-spotlight/20 disabled:opacity-50"
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-spotlight/40 bg-spotlight/10 px-2.5 py-2 text-xs font-bold text-spotlight transition-colors hover:bg-spotlight/20 disabled:opacity-50 sm:px-3"
             >
               <FileClock className="h-3.5 w-3.5 shrink-0" />
               {savingDraft ? '임시저장 중...' : '임시저장'}
@@ -737,7 +840,7 @@ export function ComposePage() {
             type="button"
             disabled={saving || savingDraft}
             onClick={() => void handleSave(false)}
-            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-subtle bg-elevated px-3 py-2 text-xs font-bold text-primary hover:bg-surface disabled:opacity-50 sm:px-3.5"
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-subtle bg-elevated px-2.5 py-2 text-xs font-bold text-primary hover:bg-surface disabled:opacity-50 sm:px-3.5"
           >
             <Save className="h-3.5 w-3.5 shrink-0" />
             {saving ? '저장 중...' : '저장'}
@@ -747,7 +850,7 @@ export function ComposePage() {
             type="button"
             disabled={saving || savingDraft}
             onClick={() => void handleSave(true)}
-            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-velvet px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-velvet-hover disabled:opacity-50 sm:px-4"
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-velvet px-3 py-2 text-xs font-bold text-white shadow-sm hover:bg-velvet-hover disabled:opacity-50 sm:px-4"
           >
             {saving ? (
               <Check className="h-3.5 w-3.5 shrink-0" />
@@ -1006,6 +1109,9 @@ export function ComposePage() {
           <InstagramPreviewPanel
             review={formattable}
             onCopied={() => showToast('후기를 클립보드에 복사했습니다.', 'ok')}
+            onCopyFailed={() =>
+              showToast('클립보드 복사에 실패했습니다. 본문을 길게 눌러 직접 복사해 주세요.', 'warn')
+            }
           />
         </div>
       </div>

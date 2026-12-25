@@ -1,14 +1,20 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BottomSheet } from '@/components/common/BottomSheet';
+import { ConflictModal } from '@/components/common/ConflictModal';
+import { ToastBar } from '@/components/common/ToastBar';
+import { AppShell } from '@/components/layout/AppShell';
 import { promotePhotoToCover, reorderPhotoIds } from '@/components/common/SortablePhotoGrid';
+import * as clipboard from '@/services/formatter/clipboard';
 import { ArchivePage } from '@/pages/ArchivePage';
 import { ComposePage } from '@/pages/ComposePage';
 import { ReviewsPage } from '@/pages/ReviewsPage';
 import { SettingsPage } from '@/pages/SettingsPage';
 import * as imageProcessor from '@/services/media/imageProcessor';
 import * as photoPicker from '@/services/media/photoPicker';
+import * as localCache from '@/services/storage/localCache';
 import { LocalOnlyAdapter } from '@/services/storage/localOnlyAdapter';
 import { setStorageAdaptersForTest, useTheaterStore } from '@/store/useTheaterStore';
 import { createEmptyTheaterDatabase, parseTheaterReview } from '@/types/validation';
@@ -854,5 +860,335 @@ describe('UI 컴포넌트 통합 테스트 (ComposePage & ReviewsPage)', () => {
         .db?.reviews.find((r) => r.id === 'photo-order-rev');
       expect(updated?.photoFileIds).toEqual(['p-3', 'p-2', 'p-1']);
     });
+  });
+
+  it('UX 1차: 접힌 필터 패널·통합 활성 칩, 사진 장수 배지, 카드 본문 클릭 상세 열기, 복사 실패 토스트가 동작한다', async () => {
+    const db = createEmptyTheaterDatabase();
+    db.reviews = [
+      parseTheaterReview({
+        id: 'ux1-rev-1',
+        title: '우주 비행사의 밤',
+        watchedDate: '2026-05-01',
+        personalCode: '1',
+        showTime: '19:30',
+        venue: '명동예술극장',
+        selectionReason: '극단 시범',
+        oneLiner: '고요한 여운이 길게 남았다.',
+        critique: { directionAndScript: '탄탄한 구성', acting: '', stagecraft: '' },
+        recommendationStatus: 'recommended',
+        postscripts: [],
+        hashtags: [],
+        hideHashtagsOnCopy: false,
+        internalThemes: [],
+        photoFileIds: ['ux-p1', 'ux-p2', 'ux-p3'],
+        createdAt: '2026-05-01T10:00:00.000Z',
+        updatedAt: '2026-05-01T10:00:00.000Z',
+      }),
+    ];
+    await useTheaterStore.getState().startLocalTestMode(db);
+    useTheaterStore.getState().setSearchFilter({
+      venue: '명동예술극장',
+      recommendation: 'recommended',
+      sortBy: 'title_asc',
+    });
+
+    vi.spyOn(clipboard, 'copyTextToClipboard').mockResolvedValue(false);
+    const user = userEvent.setup();
+
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <ReviewsPage />
+      </MemoryRouter>,
+    );
+
+    // 1. 활성 필터가 있어도 상세 패널은 기본 접힘, 제거 가능 칩으로 상태 표시
+    expect(screen.queryByLabelText('공연장 필터')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /공연장: 명동예술극장/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /상태: 추천/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /정렬: 작품명 가나다순/ })).toBeInTheDocument();
+
+    // 2. 대표 썸네일 장수 배지 확인 (3장)
+    expect(screen.getByText('3장')).toBeInTheDocument();
+
+    // 3. 복사 실패 시 경고 토스트 표시
+    await user.click(screen.getByRole('button', { name: '복사' }));
+    await waitFor(() => {
+      const toast = useTheaterStore.getState().toast;
+      expect(toast?.tone).toBe('warn');
+      expect(toast?.message).toContain('클립보드 복사에 실패');
+    });
+
+    // 4. 카드 본문(인용구) 탭 시 상세 시트 열기
+    await user.click(screen.getByText('“고요한 여운이 길게 남았다.”'));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    // 5. 상세 시트 복사 실패 시에도 경고 토스트 표시
+    useTheaterStore.getState().clearToast();
+    const dialog = screen.getByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: '복사' }));
+    await waitFor(() => {
+      const toast = useTheaterStore.getState().toast;
+      expect(toast?.tone).toBe('warn');
+      expect(toast?.message).toContain('클립보드 복사에 실패');
+    });
+
+    // 6. 칩 클릭으로 개별 필터 해제
+    await user.click(within(dialog).getByRole('button', { name: '닫기' }));
+    await user.click(screen.getByRole('button', { name: /정렬: 작품명 가나다순/ }));
+    expect(useTheaterStore.getState().searchFilter.sortBy).toBe('date_desc');
+  });
+
+  it('UX 1차: ConflictModal은 로컬 시각·비교 안내를 표시하고 BottomSheet는 scrollResetKey 변경 시 스크롤을 초기화한다', () => {
+    useTheaterStore.setState({
+      conflictInfo: {
+        fileId: 'drive-file-1',
+        expectedModifiedTime: '2026-12-20T10:00:00.000Z',
+        remoteModifiedTime: '2026-12-20T10:15:00.000Z',
+      },
+      syncStatus: 'conflict',
+    });
+
+    const conflictRender = render(<ConflictModal />);
+    expect(screen.getByText('원격 파일이 약 15분 더 최신입니다.')).toBeInTheDocument();
+    expect(screen.getByText(/로컬 기준: 2026\./)).toBeInTheDocument();
+    expect(screen.getByText(/원격 최신: 2026\./)).toBeInTheDocument();
+    conflictRender.unmount();
+    useTheaterStore.setState({ conflictInfo: null, syncStatus: 'synced' });
+
+    const { rerender } = render(
+      <BottomSheet open={true} onClose={() => undefined} scrollResetKey="rev-1" title="상세">
+        <div>내용 1</div>
+      </BottomSheet>,
+    );
+    const bodyEl = screen.getByText('내용 1').parentElement!;
+    bodyEl.scrollTop = 240;
+    expect(bodyEl.scrollTop).toBe(240);
+
+    rerender(
+      <BottomSheet open={true} onClose={() => undefined} scrollResetKey="rev-2" title="상세">
+        <div>내용 2</div>
+      </BottomSheet>,
+    );
+    expect(bodyEl.scrollTop).toBe(0);
+  });
+
+  it('UX 2차: ComposePage 유효성 실패 시 첫 오류 필드 포커스·토스트, 언마운트 시 로컬 자동저장 즉시 플러시가 동작한다', async () => {
+    const saveDraftSpy = vi.spyOn(localCache, 'saveComposeDraft').mockResolvedValue();
+    const user = userEvent.setup();
+
+    const { unmount } = render(
+      <MemoryRouter initialEntries={['/compose']}>
+        <ComposePage />
+      </MemoryRouter>,
+    );
+
+    // 제목 미입력 상태에서 저장 -> danger 토스트 + #review-title 포커스
+    await user.click(screen.getByRole('button', { name: '저장' }));
+    await waitFor(() => {
+      const toast = useTheaterStore.getState().toast;
+      expect(toast?.tone).toBe('danger');
+      expect(toast?.message).toContain('연극 제목');
+      expect(document.activeElement?.id).toBe('review-title');
+    });
+
+    // 입력 직후(400ms 디바운스 이전) 언마운트해도 즉시 로컬 자동저장 플러시 실행
+    saveDraftSpy.mockClear();
+    await user.type(screen.getByLabelText(/1\. 연극 제목/), '플러시 검증극');
+    unmount();
+    expect(saveDraftSpy).toHaveBeenCalledWith(
+      'new',
+      expect.objectContaining({ title: '플러시 검증극' }),
+    );
+  });
+
+  it('UX 2차: ReviewsPage 임시저장 배너 다중 선택 드롭다운과 AppShell 인증/미동기화 상단 배너·ToastBar 오프셋이 동작한다', async () => {
+    await useTheaterStore.getState().saveDraft({
+      title: '첫째 임시글',
+      watchedDate: '2026-06-01',
+      personalCode: '',
+      showTime: '19:30',
+      runtimeMin: null,
+      venue: '대학로극장 쿼드',
+      selectionReason: '',
+      oneLiner: '',
+      critique: { directionAndScript: '본문 1', acting: '', stagecraft: '' },
+      recommendation: '',
+      recommendationStatus: 'unspecified',
+      postscripts: [],
+      hashtags: [],
+      hideHashtagsOnCopy: false,
+      internalThemes: [],
+      photoFileIds: [],
+    });
+    await useTheaterStore.getState().saveDraft({
+      title: '둘째 임시글',
+      watchedDate: '2026-06-02',
+      personalCode: '',
+      showTime: '15:00',
+      runtimeMin: null,
+      venue: '명동예술극장',
+      selectionReason: '',
+      oneLiner: '',
+      critique: { directionAndScript: '본문 2', acting: '', stagecraft: '' },
+      recommendation: '',
+      recommendationStatus: 'unspecified',
+      postscripts: [],
+      hashtags: [],
+      hideHashtagsOnCopy: false,
+      internalThemes: [],
+      photoFileIds: [],
+    });
+
+    const user = userEvent.setup();
+    const reviewsRender = render(
+      <MemoryRouter initialEntries={['/']}>
+        <ReviewsPage />
+      </MemoryRouter>,
+    );
+
+    await user.click(screen.getByRole('button', { name: '목록 선택' }));
+    expect(screen.getByText('첫째 임시글')).toBeInTheDocument();
+    expect(screen.getByText('둘째 임시글')).toBeInTheDocument();
+    reviewsRender.unmount();
+
+    // AppShell auth_required 상단 배너 & offline_dirty 상단 배너
+    useTheaterStore.setState({
+      storageMode: 'google_drive',
+      syncStatus: 'auth_required',
+      hasUnsyncedChanges: true,
+      toast: { id: 99, message: '안내 토스트', tone: 'info' },
+    });
+    const shellRender = render(
+      <MemoryRouter initialEntries={['/compose']}>
+        <AppShell>
+          <div>콘텐츠</div>
+        </AppShell>
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole('button', { name: '구글 재인증' })).toBeInTheDocument();
+    // /compose 경로에서 ToastBar가 하단 액션 바 위로 올라가는 오프셋 적용 확인
+    const toastStatus = screen
+      .getAllByRole('status')
+      .find((el) => el.textContent?.includes('안내 토스트'));
+    expect(toastStatus?.className).toContain('8.25rem');
+
+    act(() => {
+      useTheaterStore.setState({
+        syncStatus: 'offline_dirty',
+        hasUnsyncedChanges: true,
+      });
+    });
+    expect(screen.getByRole('button', { name: '지금 동기화' })).toBeInTheDocument();
+    shellRender.unmount();
+
+    // Router 외부 단독 렌더링에서도 ToastBar가 안전하게 동작
+    const standaloneToast = render(<ToastBar />);
+    expect(standaloneToast.getByText('안내 토스트')).toBeInTheDocument();
+    standaloneToast.unmount();
+  });
+
+  it('UX 3차: ArchivePage 월별 막대 클릭 드릴다운·월 필터 칩, BottomSheet 핸들 스와이프 닫기, 부록 안정 key가 동작한다', async () => {
+    const db = createEmptyTheaterDatabase();
+    db.reviews = [
+      parseTheaterReview({
+        id: 'ux3-feb',
+        title: '이월의 연극',
+        watchedDate: '2026-02-10',
+        personalCode: '1',
+        showTime: '19:30',
+        venue: '명동예술극장',
+        selectionReason: '',
+        critique: { directionAndScript: '2월 메모', acting: '', stagecraft: '' },
+        postscripts: [],
+        hashtags: [],
+        hideHashtagsOnCopy: false,
+        internalThemes: [],
+        createdAt: '2026-02-10T10:00:00.000Z',
+        updatedAt: '2026-02-10T10:00:00.000Z',
+      }),
+      parseTheaterReview({
+        id: 'ux3-mar',
+        title: '삼월의 연극',
+        watchedDate: '2026-03-15',
+        personalCode: '2',
+        showTime: '19:30',
+        venue: '대학로극장 쿼드',
+        selectionReason: '',
+        critique: { directionAndScript: '3월 메모', acting: '', stagecraft: '' },
+        postscripts: [],
+        hashtags: [],
+        hideHashtagsOnCopy: false,
+        internalThemes: [],
+        createdAt: '2026-03-15T10:00:00.000Z',
+        updatedAt: '2026-03-15T10:00:00.000Z',
+      }),
+    ];
+    await useTheaterStore.getState().startLocalTestMode(db);
+    const user = userEvent.setup();
+
+    // 1. ArchivePage 월별 막대 클릭 드릴다운
+    const archiveRender = render(
+      <MemoryRouter initialEntries={['/archive']}>
+        <ArchivePage />
+      </MemoryRouter>,
+    );
+    await user.selectOptions(screen.getByLabelText('월별 추이 연도 선택'), '2026');
+    await user.click(screen.getByRole('button', { name: '2026년 3월 1편 보기' }));
+    expect(useTheaterStore.getState().searchFilter.year).toBe('2026');
+    expect(useTheaterStore.getState().searchFilter.month).toBe('03');
+    archiveRender.unmount();
+
+    // ReviewsPage 월 필터 적용 & 칩 해제 확인
+    const reviewsRender = render(
+      <MemoryRouter initialEntries={['/']}>
+        <ReviewsPage />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText('삼월의 연극')).toBeInTheDocument();
+    expect(screen.queryByText('이월의 연극')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /월: 3월/ }));
+    expect(useTheaterStore.getState().searchFilter.month).toBe('all');
+    expect(screen.getByText('이월의 연극')).toBeInTheDocument();
+    reviewsRender.unmount();
+
+    // 2. BottomSheet 핸들 아래로 스와이프 닫기 (임계값 미만 무시, 90px 이상 닫힘)
+    const onClose = vi.fn();
+    const sheetRender = render(
+      <BottomSheet open={true} onClose={onClose} title="스와이프 시트">
+        <div>시트 내용</div>
+      </BottomSheet>,
+    );
+    const handle = screen.getByTestId('bottom-sheet-handle');
+    fireEvent.touchStart(handle, { touches: [{ clientY: 100 }] });
+    fireEvent.touchMove(handle, { touches: [{ clientY: 150 }] });
+    fireEvent.touchEnd(handle);
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.touchStart(handle, { touches: [{ clientY: 100 }] });
+    fireEvent.touchMove(handle, { touches: [{ clientY: 220 }] });
+    fireEvent.touchEnd(handle);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    sheetRender.unmount();
+
+    // 3. ComposePage 부록 입력 항목 안정 key (이동·삭제 시 DOM 노드 보존)
+    render(
+      <MemoryRouter initialEntries={['/compose']}>
+        <ComposePage />
+      </MemoryRouter>,
+    );
+    await user.click(screen.getByRole('button', { name: /부록 줄 추가/ }));
+    await user.click(screen.getByRole('button', { name: /부록 줄 추가/ }));
+    const inputA = screen.getByLabelText('부록 1');
+    const inputB = screen.getByLabelText('부록 2');
+    await user.type(inputA, '부록 A');
+    await user.type(inputB, '부록 B');
+
+    await user.click(screen.getAllByRole('button', { name: '아래로 이동' })[0]);
+    expect(screen.getByLabelText('부록 1')).toBe(inputB);
+    expect(screen.getByLabelText('부록 2')).toBe(inputA);
+
+    await user.click(screen.getAllByRole('button', { name: '부록 삭제' })[0]);
+    expect(screen.getByLabelText('부록 1')).toBe(inputA);
+    expect(screen.getByLabelText('부록 1')).toHaveValue('부록 A');
   });
 });

@@ -1,16 +1,18 @@
 import { useEffect } from 'react';
+import { useInRouterContext, useLocation } from 'react-router-dom';
 import { CheckCircle2, Info, AlertTriangle, XCircle, X } from 'lucide-react';
 import { useTheaterStore } from '@/store/useTheaterStore';
 
-export function ToastBar() {
+function ToastBarContent({ isOnCompose }: { isOnCompose: boolean }) {
   const toast = useTheaterStore((s) => s.toast);
   const clearToast = useTheaterStore((s) => s.clearToast);
 
   useEffect(() => {
     if (!toast) return;
+    const durationMs = toast.tone === 'danger' || toast.tone === 'warn' ? 4500 : 3200;
     const timer = window.setTimeout(() => {
       clearToast();
-    }, 3200);
+    }, durationMs);
     return () => window.clearTimeout(timer);
   }, [toast, clearToast]);
 
@@ -37,9 +39,13 @@ export function ToastBar() {
     danger: 'text-status-danger',
   }[toast.tone];
 
+  const bottomOffsetClass = isOnCompose
+    ? 'bottom-[calc(8.25rem+env(safe-area-inset-bottom,0px))] lg:bottom-6'
+    : 'bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] lg:bottom-6';
+
   return (
     <div
-      className="pointer-events-none fixed inset-x-0 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] z-[70] flex justify-center px-4 lg:bottom-6"
+      className={`pointer-events-none fixed inset-x-0 z-[70] flex justify-center px-4 ${bottomOffsetClass}`}
       role="status"
       aria-live="polite"
     >
@@ -59,4 +65,14 @@ export function ToastBar() {
       </div>
     </div>
   );
+}
+
+function RouterToastBar() {
+  const location = useLocation();
+  return <ToastBarContent isOnCompose={location.pathname.startsWith('/compose')} />;
+}
+
+export function ToastBar() {
+  const inRouter = useInRouterContext();
+  return inRouter ? <RouterToastBar /> : <ToastBarContent isOnCompose={false} />;
 }

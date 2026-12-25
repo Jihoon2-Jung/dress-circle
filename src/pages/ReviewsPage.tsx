@@ -1,5 +1,7 @@
 import {
   Camera,
+  ChevronDown,
+  ChevronUp,
   FileClock,
   Filter,
   ImagePlus,
@@ -72,6 +74,7 @@ export function ReviewsPage() {
   const [deleteTarget, setDeleteTarget] = useState<TheaterReview | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [filtersExpanded, setFiltersExpanded] = useState(false);
+  const [draftBannerExpanded, setDraftBannerExpanded] = useState(false);
   const [photoNoticeDismissed, setPhotoNoticeDismissed] = useState(false);
   const [uploadingPhotoReviewId, setUploadingPhotoReviewId] = useState<string | null>(null);
   const [visibleCount, setVisibleCount] = useState(REVIEW_PAGE_SIZE);
@@ -204,6 +207,7 @@ export function ReviewsPage() {
 
   const hasActiveFilters =
     searchFilter.year !== 'all' ||
+    searchFilter.month !== 'all' ||
     searchFilter.venue !== 'all' ||
     searchFilter.entity !== 'all' ||
     searchFilter.theme !== 'all' ||
@@ -221,6 +225,9 @@ export function ReviewsPage() {
         return false;
       }
       if (searchFilter.year !== 'all' && r.watchedDate.slice(0, 4) !== searchFilter.year) {
+        return false;
+      }
+      if (searchFilter.month !== 'all' && r.watchedDate.slice(5, 7) !== searchFilter.month) {
         return false;
       }
       if (!matchesVenueFilter(r.venue, searchFilter.venue)) {
@@ -425,12 +432,27 @@ export function ReviewsPage() {
           </div>
         </div>
 
-        {/* 활성 드릴다운 전용 필터 칩 (작품명 / 복합공연장 / 테마 / 사진 없음) */}
-        {(searchFilter.titleGroupKey ||
-          searchFilter.venue.startsWith('complex:') ||
+        {/* 활성 필터 요약 칩 (패널이 접혀 있어도 적용 중인 필터를 한눈에 확인·해제) */}
+        {(searchFilter.month !== 'all' ||
+          searchFilter.titleGroupKey ||
+          searchFilter.venue !== 'all' ||
+          searchFilter.entity !== 'all' ||
           searchFilter.theme !== 'all' ||
-          searchFilter.missingPhotosOnly) && (
+          searchFilter.recommendation !== 'all' ||
+          searchFilter.rewatchOnly ||
+          searchFilter.missingPhotosOnly ||
+          searchFilter.sortBy !== 'date_desc') && (
           <div className="flex flex-wrap items-center gap-1.5">
+            {searchFilter.month !== 'all' && (
+              <button
+                type="button"
+                onClick={() => setSearchFilter({ month: 'all' })}
+                className="inline-flex items-center gap-1 rounded-full border border-spotlight/40 bg-spotlight/15 px-3 py-1 text-xs font-bold text-spotlight hover:bg-spotlight/25"
+              >
+                <span>월: {Number(searchFilter.month)}월</span>
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
             {searchFilter.titleGroupKey && (
               <button
                 type="button"
@@ -441,13 +463,23 @@ export function ReviewsPage() {
                 <X className="h-3.5 w-3.5" />
               </button>
             )}
-            {searchFilter.venue.startsWith('complex:') && (
+            {searchFilter.venue !== 'all' && (
               <button
                 type="button"
                 onClick={() => setSearchFilter({ venue: 'all', venueLabel: null })}
                 className="inline-flex items-center gap-1 rounded-full border border-velvet/35 bg-velvet/10 px-3 py-1 text-xs font-bold text-velvet hover:bg-velvet/20"
               >
                 <span>공연장: {searchFilter.venueLabel ?? searchFilter.venue}</span>
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+            {searchFilter.entity !== 'all' && (
+              <button
+                type="button"
+                onClick={() => setSearchFilter({ entity: 'all' })}
+                className="inline-flex items-center gap-1 rounded-full border border-velvet/35 bg-velvet/10 px-3 py-1 text-xs font-bold text-velvet hover:bg-velvet/20"
+              >
+                <span>인물·극단: {searchFilter.entity}</span>
                 <X className="h-3.5 w-3.5" />
               </button>
             )}
@@ -458,6 +490,36 @@ export function ReviewsPage() {
                 className="inline-flex items-center gap-1 rounded-full border border-velvet/35 bg-velvet/10 px-3 py-1 text-xs font-bold text-velvet hover:bg-velvet/20"
               >
                 <span>테마: {searchFilter.theme}</span>
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+            {searchFilter.recommendation !== 'all' && (
+              <button
+                type="button"
+                onClick={() => setSearchFilter({ recommendation: 'all' })}
+                className="inline-flex items-center gap-1 rounded-full border border-velvet/35 bg-velvet/10 px-3 py-1 text-xs font-bold text-velvet hover:bg-velvet/20"
+              >
+                <span>
+                  상태:{' '}
+                  {
+                    {
+                      recommended: '추천',
+                      mixed: '호불호·조건부',
+                      hidden_tags: '태그 비공개',
+                      not_recommended: '비추천·아쉬움',
+                    }[searchFilter.recommendation]
+                  }
+                </span>
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+            {searchFilter.rewatchOnly && (
+              <button
+                type="button"
+                onClick={() => setSearchFilter({ rewatchOnly: false })}
+                className="inline-flex items-center gap-1 rounded-full border border-spotlight/40 bg-spotlight/15 px-3 py-1 text-xs font-bold text-spotlight hover:bg-spotlight/25"
+              >
+                <span>N차(2회 이상)만</span>
                 <X className="h-3.5 w-3.5" />
               </button>
             )}
@@ -472,11 +534,30 @@ export function ReviewsPage() {
                 <X className="h-3.5 w-3.5" />
               </button>
             )}
+            {searchFilter.sortBy !== 'date_desc' && (
+              <button
+                type="button"
+                onClick={() => setSearchFilter({ sortBy: 'date_desc' })}
+                className="inline-flex items-center gap-1 rounded-full border border-subtle bg-elevated px-3 py-1 text-xs font-bold text-primary hover:bg-canvas"
+              >
+                <span>
+                  정렬:{' '}
+                  {
+                    {
+                      relevance: '관련도순',
+                      date_asc: '오래된 관극일순',
+                      title_asc: '작품명 가나다순',
+                    }[searchFilter.sortBy]
+                  }
+                </span>
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
         )}
 
-        {/* 상세 필터 바 */}
-        {(filtersExpanded || hasActiveFilters) && (
+        {/* 상세 필터 바 (사용자가 '필터 · 정렬' 토글로 직접 열기/접기) */}
+        {filtersExpanded && (
           <div className="grid gap-2.5 rounded-2xl border border-subtle bg-surface p-3.5 shadow-card sm:grid-cols-2 lg:grid-cols-3">
             <select
               aria-label="공연장 필터"
@@ -561,37 +642,80 @@ export function ReviewsPage() {
         )}
       </section>
 
-      {/* 작성 중인 임시저장 후기 이어쓰기 배너 */}
+      {/* 작성 중인 임시저장 후기 이어쓰기 배너 (2편 이상일 때 선택 드롭다운 확장) */}
       {cloudDrafts.length > 0 && (
         <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-spotlight/35 bg-spotlight/10 px-4 py-3"
+          className="rounded-2xl border border-spotlight/35 bg-spotlight/10"
         >
-          <div className="flex min-w-0 items-start gap-2.5">
-            <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-spotlight/20 text-spotlight">
-              <FileClock className="h-4 w-4" />
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 sm:gap-3 sm:px-4 sm:py-3">
+            <div className="flex min-w-0 items-center gap-2 sm:items-start sm:gap-2.5">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-spotlight/20 text-spotlight sm:mt-0.5 sm:h-8 sm:w-8">
+                <FileClock className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+              </div>
+              <div className="min-w-0 space-y-0.5">
+                <p className="text-xs font-bold text-primary">
+                  작성 중인 임시저장 후기{' '}
+                  <span className="tabular-nums text-spotlight">{cloudDrafts.length}편</span>
+                </p>
+                <p className="hidden truncate text-[11px] text-secondary sm:block">
+                  최근: {cloudDrafts[0].title.trim() || '(제목 미입력)'}
+                  {cloudDrafts[0].watchedDate ? ` · ${cloudDrafts[0].watchedDate}` : ''}
+                  {cloudDrafts.length > 1 ? ` 외 ${cloudDrafts.length - 1}편` : ''}
+                </p>
+              </div>
             </div>
-            <div className="min-w-0 space-y-0.5">
-              <p className="text-xs font-bold text-primary">
-                작성 중인 임시저장 후기{' '}
-                <span className="tabular-nums text-spotlight">{cloudDrafts.length}편</span>
-              </p>
-              <p className="truncate text-[11px] text-secondary">
-                최근: {cloudDrafts[0].title.trim() || '(제목 미입력)'}
-                {cloudDrafts[0].watchedDate ? ` · ${cloudDrafts[0].watchedDate}` : ''}
-                {cloudDrafts.length > 1 ? ` 외 ${cloudDrafts.length - 1}편` : ''}
-              </p>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              {cloudDrafts.length >= 2 && (
+                <button
+                  type="button"
+                  aria-expanded={draftBannerExpanded}
+                  onClick={() => setDraftBannerExpanded((v) => !v)}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-spotlight/35 bg-surface/80 px-2.5 py-1.5 text-xs font-bold text-spotlight transition-colors hover:bg-spotlight/15"
+                >
+                  <span>{draftBannerExpanded ? '접기' : '목록 선택'}</span>
+                  {draftBannerExpanded ? (
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => navigate(`/compose?draft=${encodeURIComponent(cloudDrafts[0].id)}`)}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-spotlight/45 bg-surface px-3 py-1.5 text-xs font-bold text-spotlight transition-colors hover:bg-spotlight/15"
+              >
+                <PenSquare className="h-3.5 w-3.5" />
+                이어서 작성하기
+              </button>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => navigate(`/compose?draft=${encodeURIComponent(cloudDrafts[0].id)}`)}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-spotlight/45 bg-surface px-3 py-1.5 text-xs font-bold text-spotlight transition-colors hover:bg-spotlight/15"
-          >
-            <PenSquare className="h-3.5 w-3.5" />
-            이어서 작성하기
-          </button>
+          {cloudDrafts.length >= 2 && draftBannerExpanded && (
+            <div className="divide-y divide-spotlight/20 border-t border-spotlight/25 px-3.5 py-1 sm:px-4">
+              {cloudDrafts.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => navigate(`/compose?draft=${encodeURIComponent(item.id)}`)}
+                  className="flex w-full items-center justify-between gap-2 py-2 text-left transition-colors hover:opacity-80"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-bold text-primary">
+                      {item.title.trim() || '(제목 미입력)'}
+                    </p>
+                    <p className="truncate text-[11px] tabular-nums text-secondary">
+                      {item.watchedDate || '관람일 미정'}
+                      {item.venue.trim() ? ` · ${item.venue.trim()}` : ''}
+                    </p>
+                  </div>
+                  <span className="shrink-0 text-[11px] font-bold text-spotlight">이어쓰기 →</span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -599,13 +723,13 @@ export function ReviewsPage() {
       {missingPhotoCount > 0 && (!photoNoticeDismissed || searchFilter.missingPhotosOnly) && (
         <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-status-warn/35 bg-status-warn/10 px-4 py-3"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-status-warn/35 bg-status-warn/10 px-3.5 py-2.5 sm:gap-3 sm:px-4 sm:py-3"
         >
-          <div className="flex items-start gap-2.5">
-            <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-status-warn/20 text-status-warn">
-              <ImagePlus className="h-4 w-4" />
+          <div className="flex min-w-0 items-center gap-2 sm:items-start sm:gap-2.5">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-status-warn/20 text-status-warn sm:mt-0.5 sm:h-8 sm:w-8">
+              <ImagePlus className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
             </div>
-            <div className="space-y-0.5">
+            <div className="min-w-0 space-y-0.5">
               <p className="text-xs font-bold text-primary">
                 {searchFilter.missingPhotosOnly ? (
                   <>
@@ -621,7 +745,7 @@ export function ReviewsPage() {
                   </>
                 )}
               </p>
-              <p className="text-[11px] text-secondary">
+              <p className="hidden text-[11px] text-secondary sm:block">
                 {searchFilter.missingPhotosOnly
                   ? '각 카드 오른쪽의 ‘사진 추가’ 버튼을 눌러 티켓·커튼콜 사진을 바로 등록해 보세요.'
                   : '티켓·커튼콜 사진을 카드에서 바로 올려 관극 기록을 완성해 보세요.'}
@@ -629,13 +753,13 @@ export function ReviewsPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
               onClick={() =>
                 setSearchFilter({ missingPhotosOnly: !searchFilter.missingPhotosOnly })
               }
-              className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-colors ${
+              className={`rounded-xl px-2.5 py-1.5 text-xs font-bold transition-colors sm:px-3 ${
                 searchFilter.missingPhotosOnly
                   ? 'border border-subtle bg-surface text-primary hover:bg-elevated'
                   : 'bg-velvet text-white hover:bg-velvet-hover'
@@ -724,6 +848,9 @@ export function ReviewsPage() {
               onCopied={(title) =>
                 showToast(`‘${title}’ 후기를 클립보드에 복사했습니다.`, 'ok')
               }
+              onCopyFailed={() =>
+                showToast('클립보드 복사에 실패했습니다. 상세 화면에서 본문을 직접 복사해 주세요.', 'warn')
+              }
             />
           ))}
 
@@ -761,6 +888,9 @@ export function ReviewsPage() {
         onReorderPhotos={handleReorderPhotos}
         onCopied={(title) =>
           showToast(`‘${title}’ 후기를 클립보드에 복사했습니다.`, 'ok')
+        }
+        onCopyFailed={() =>
+          showToast('클립보드 복사에 실패했습니다. 본문을 길게 눌러 직접 복사해 주세요.', 'warn')
         }
       />
 

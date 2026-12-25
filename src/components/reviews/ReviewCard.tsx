@@ -9,7 +9,7 @@ import {
   Sparkles,
   UserCheck,
 } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { ReviewPhotoThumb } from '@/components/common/PhotoLightbox';
 import { copyTextToClipboard } from '@/services/formatter/clipboard';
 import {
@@ -29,6 +29,7 @@ interface ReviewCardProps {
   onOpenDetail: (reviewId: string) => void;
   onQuickAddPhotos?: (review: TheaterReview) => Promise<void> | void;
   onCopied?: (title: string) => void;
+  onCopyFailed?: () => void;
 }
 
 function renderHighlightedText(text: string, term: string): ReactNode {
@@ -58,6 +59,7 @@ export function ReviewCard({
   onOpenDetail,
   onQuickAddPhotos,
   onCopied,
+  onCopyFailed,
 }: ReviewCardProps) {
   const [copied, setCopied] = useState(false);
   const copiedTimerRef = useRef<number | null>(null);
@@ -91,11 +93,27 @@ export function ReviewCard({
         setCopied(false);
         copiedTimerRef.current = null;
       }, 1800);
+    } else {
+      onCopyFailed?.();
     }
   };
 
+  const handleCardClick = (e: MouseEvent<HTMLElement>) => {
+    const target = e.target instanceof Element ? e.target : null;
+    if (target?.closest('button, a, input, select, textarea, label')) return;
+    const selectedText =
+      typeof window !== 'undefined' && typeof window.getSelection === 'function'
+        ? (window.getSelection()?.toString() ?? '')
+        : '';
+    if (selectedText.trim().length > 0) return;
+    onOpenDetail(review.id);
+  };
+
   return (
-    <article className="group rounded-2xl border border-subtle bg-surface p-4 shadow-card transition-all hover:border-velvet/35 hover:shadow-card-hover sm:p-5">
+    <article
+      onClick={handleCardClick}
+      className="group cursor-pointer rounded-2xl border border-subtle bg-surface p-4 shadow-card transition-all hover:border-velvet/35 hover:shadow-card-hover sm:p-5"
+    >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1 space-y-1.5">
           {/* 1행: 작품명 + N차 배지 + 태그 비공개 배지 */}
@@ -168,6 +186,8 @@ export function ReviewCard({
             fileId={review.photoFileIds[0]}
             alt={`${review.title} 사진`}
             sizeClass="h-14 w-14 sm:h-16 sm:w-16"
+            badge={review.photoFileIds.length >= 2 ? `${review.photoFileIds.length}장` : undefined}
+            badgeTone="neutral"
             onClick={() => onOpenDetail(review.id)}
           />
         ) : (

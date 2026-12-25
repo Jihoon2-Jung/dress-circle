@@ -35,6 +35,7 @@ interface ReviewDetailSheetProps {
   onQuickAddPhotos?: (review: TheaterReview) => Promise<void> | void;
   onReorderPhotos?: (review: TheaterReview, nextPhotoFileIds: string[]) => Promise<void> | void;
   onCopied?: (title: string) => void;
+  onCopyFailed?: () => void;
 }
 
 const RECOMMENDATION_BADGE: Record<
@@ -60,6 +61,7 @@ export function ReviewDetailSheet({
   onQuickAddPhotos,
   onReorderPhotos,
   onCopied,
+  onCopyFailed,
 }: ReviewDetailSheetProps) {
   const [lightboxFileId, setLightboxFileId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -113,6 +115,8 @@ export function ReviewDetailSheet({
         setCopied(false);
         copiedTimerRef.current = null;
       }, 1800);
+    } else {
+      onCopyFailed?.();
     }
   };
 
@@ -147,6 +151,7 @@ export function ReviewDetailSheet({
         title={review.title}
         subtitle={`${formatDisplayWatchMeta(review, maskPersonalCode)} · ${review.venue}`}
         maxWidthClass="md:max-w-2xl"
+        scrollResetKey={review.id}
         footer={
           <div className="flex items-center justify-between gap-2">
             <button
@@ -479,6 +484,15 @@ export function ReviewDetailSheet({
 
       <PhotoLightbox
         fileId={lightboxFileId}
+        fileIds={reorderingPhotos ? draftPhotoOrder : reviewPhotos}
+        initialIndex={
+          lightboxFileId
+            ? Math.max(
+                0,
+                (reorderingPhotos ? draftPhotoOrder : reviewPhotos).indexOf(lightboxFileId),
+              )
+            : 0
+        }
         alt={`${review.title} 관극 사진`}
         onClose={() => setLightboxFileId(null)}
       />

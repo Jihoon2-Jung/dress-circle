@@ -87,6 +87,7 @@ export type ReviewSortOrder = 'date_desc' | 'date_asc' | 'relevance' | 'title_as
 export interface SearchFilterState {
   query: string;
   year: string; // 'all' | '2026' | ...
+  month: string; // 'all' | '01' | ... | '12'
   venue: string; // 'all' | canonical venue name | 'complex:<complexKey>'
   venueLabel: string | null;
   entity: string; // 'all' | troupe/person keyword
@@ -148,6 +149,7 @@ const MASK_CODE_STORAGE_KEY = 'jh_dress_circle_mask_code';
 export const DEFAULT_SEARCH_FILTER: SearchFilterState = {
   query: '',
   year: 'all',
+  month: 'all',
   venue: 'all',
   venueLabel: null,
   entity: 'all',

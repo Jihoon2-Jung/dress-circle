@@ -299,11 +299,28 @@ export function ArchivePage() {
           </div>
 
           <div className="mt-5 flex h-44 items-end gap-1.5">
-            {stats.monthlyCounts.map((item) => {
+            {stats.monthlyCounts.map((item, idx) => {
+              const monthCode = String(idx + 1).padStart(2, '0');
               const heightPct =
                 item.count === 0 ? 3 : Math.max(10, Math.round((item.count / maxMonthCount) * 100));
+              const scopeLabel = monthlyYearScope === 'all' ? '전체 연도 ' : `${monthlyYearScope}년 `;
               return (
-                <div key={item.month} className="flex flex-1 flex-col items-center gap-1.5">
+                <button
+                  key={item.month}
+                  type="button"
+                  disabled={item.count === 0}
+                  onClick={() =>
+                    drillToReviews({
+                      year: monthlyYearScope,
+                      month: monthCode,
+                    })
+                  }
+                  title={
+                    item.count > 0 ? `${scopeLabel}${item.month} ${item.count}편 보기` : undefined
+                  }
+                  aria-label={`${scopeLabel}${item.month} ${item.count}편 보기`}
+                  className="group flex flex-1 flex-col items-center gap-1.5 disabled:cursor-default"
+                >
                   <span className="text-[10px] font-bold tabular-nums text-secondary">
                     {item.count > 0 ? item.count : ''}
                   </span>
@@ -311,14 +328,16 @@ export function ArchivePage() {
                     <div
                       style={{ height: `${heightPct}%` }}
                       className={`w-full rounded-t-lg transition-all ${
-                        item.count > 0 ? 'bg-spotlight/80' : 'bg-elevated'
+                        item.count > 0
+                          ? 'bg-spotlight/80 group-hover:bg-spotlight'
+                          : 'bg-elevated'
                       }`}
                     />
                   </div>
                   <span className="text-[10px] font-medium text-muted">
                     {item.month.replace('월', '')}
                   </span>
-                </div>
+                </button>
               );
             })}
           </div>

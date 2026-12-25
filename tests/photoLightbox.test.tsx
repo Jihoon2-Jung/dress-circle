@@ -335,4 +335,65 @@ describe('PhotoLightbox 제스처 줌 · Ghost-Click 차단 · 상태 카드 & B
     expect(document.body.style.overflow).toBe('visible');
     expect(document.body.style.overscrollBehavior).toBe('contain');
   });
+
+  it('UX 2차: 다중 사진 라이트박스는 카운터(1 / 3)·이전/다음 버튼·키보드 방향키·1x 수평 스와이프를 지원하고 확대 중에는 스와이프를 차단한다', () => {
+    const onClose = vi.fn();
+    render(
+      <PhotoLightbox
+        fileId="p-2"
+        fileIds={['p-1', 'p-2', 'p-3']}
+        initialIndex={1}
+        alt="멀티 사진"
+        onClose={onClose}
+      />,
+    );
+
+    // 초기 2 / 3 표시
+    expect(screen.getByText('2 / 3')).toBeTruthy();
+    expect(screen.getByRole('img', { name: '멀티 사진 (2/3)' })).toBeTruthy();
+
+    // 다음 버튼 -> 3 / 3 및 끝에서 비활성
+    fireEvent.click(screen.getByRole('button', { name: '다음 사진' }));
+    expect(screen.getByText('3 / 3')).toBeTruthy();
+    expect((screen.getByRole('button', { name: '다음 사진' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+
+    // 키보드 ArrowLeft -> 2 / 3, 다시 ArrowLeft -> 1 / 3 (시작점에서 이전 버튼 비활성)
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    expect(screen.getByText('2 / 3')).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    expect(screen.getByText('1 / 3')).toBeTruthy();
+    expect((screen.getByRole('button', { name: '이전 사진' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+
+    // 1x 수평 왼쪽 스와이프(dx = -120) -> 2 / 3
+    const stage = screen.getByTestId('photo-lightbox-stage');
+    const img1 = screen.getByRole('img', { name: '멀티 사진 (1/3)' });
+    mockStageAndImageLayout(stage, img1);
+    dispatchTouch(img1, 'touchstart', [{ clientX: 280, clientY: 400 }]);
+    dispatchTouch(img1, 'touchmove', [{ clientX: 160, clientY: 405 }]);
+    dispatchTouch(img1, 'touchend', [], [{ clientX: 160, clientY: 405 }]);
+    expect(screen.getByText('2 / 3')).toBeTruthy();
+
+    // 확대 상태(2.5x)에서는 수평 드래그가 사진 전환이 아닌 팬으로 동작해야 함
+    fireEvent.click(screen.getByRole('button', { name: '확대' }));
+    const img2 = screen.getByRole('img', { name: '멀티 사진 (2/3)' });
+    mockStageAndImageLayout(stage, img2);
+    dispatchTouch(img2, 'touchstart', [{ clientX: 280, clientY: 400 }]);
+    dispatchTouch(img2, 'touchmove', [{ clientX: 140, clientY: 400 }]);
+    dispatchTouch(img2, 'touchend', [], [{ clientX: 140, clientY: 400 }]);
+    expect(screen.getByText('2 / 3')).toBeTruthy();
+
+    // 축소 후 수평 오른쪽 스와이프(dx = +120) -> 1 / 3
+    fireEvent.click(screen.getByRole('button', { name: '축소' }));
+    const img2Reset = screen.getByRole('img', { name: '멀티 사진 (2/3)' });
+    mockStageAndImageLayout(stage, img2Reset);
+    dispatchTouch(img2Reset, 'touchstart', [{ clientX: 120, clientY: 400 }]);
+    dispatchTouch(img2Reset, 'touchmove', [{ clientX: 240, clientY: 400 }]);
+    dispatchTouch(img2Reset, 'touchend', [], [{ clientX: 240, clientY: 400 }]);
+    expect(screen.getByText('1 / 3')).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+  });
 });

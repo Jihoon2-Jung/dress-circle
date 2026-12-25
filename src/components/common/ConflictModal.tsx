@@ -3,6 +3,41 @@ import { useState } from 'react';
 import { useTheaterStore } from '@/store/useTheaterStore';
 import { BottomSheet } from './BottomSheet';
 
+function formatLocalTimestamp(iso: string | null): string {
+  if (!iso) return '없음';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  const ss = String(date.getSeconds()).padStart(2, '0');
+  return `${y}.${m}.${d} ${hh}:${mm}:${ss}`;
+}
+
+function formatTimeGap(diffMs: number): string {
+  const absSec = Math.round(Math.abs(diffMs) / 1000);
+  if (absSec < 60) return `약 ${Math.max(1, absSec)}초`;
+  const absMin = Math.round(absSec / 60);
+  if (absMin < 60) return `약 ${absMin}분`;
+  const absHours = Math.round(absMin / 60);
+  if (absHours < 24) return `약 ${absHours}시간`;
+  const absDays = Math.round(absHours / 24);
+  return `약 ${absDays}일`;
+}
+
+function buildRecencyNote(expectedIso: string | null, remoteIso: string): string | null {
+  if (!expectedIso) return null;
+  const expectedMs = Date.parse(expectedIso);
+  const remoteMs = Date.parse(remoteIso);
+  if (Number.isNaN(expectedMs) || Number.isNaN(remoteMs)) return null;
+  const diffMs = remoteMs - expectedMs;
+  if (diffMs === 0) return '수정 시각은 같지만 파일 버전이 다릅니다.';
+  if (diffMs > 0) return `원격 파일이 ${formatTimeGap(diffMs)} 더 최신입니다.`;
+  return `로컬 기준이 ${formatTimeGap(diffMs)} 더 최신입니다.`;
+}
+
 export function ConflictModal() {
   const conflictInfo = useTheaterStore((s) => s.conflictInfo);
   const pullFromRemote = useTheaterStore((s) => s.pullFromRemote);
@@ -64,11 +99,20 @@ export function ConflictModal() {
             <p className="font-semibold">
               로컬 기준 시각과 Google Drive 파일 수정 시각이 일치하지 않습니다.
             </p>
+            {(() => {
+              const note = buildRecencyNote(
+                conflictInfo.expectedModifiedTime,
+                conflictInfo.remoteModifiedTime,
+              );
+              return note ? (
+                <p className="font-semibold text-status-warn">{note}</p>
+              ) : null;
+            })()}
             <p className="tabular-nums text-secondary">
-              로컬 기준: {conflictInfo.expectedModifiedTime ?? '없음'}
+              로컬 기준: {formatLocalTimestamp(conflictInfo.expectedModifiedTime)}
             </p>
             <p className="tabular-nums text-secondary">
-              원격 최신: {conflictInfo.remoteModifiedTime}
+              원격 최신: {formatLocalTimestamp(conflictInfo.remoteModifiedTime)}
             </p>
           </div>
         </div>

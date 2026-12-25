@@ -10,9 +10,14 @@ import {
 interface InstagramPreviewPanelProps {
   review: InstagramFormattableReview;
   onCopied?: () => void;
+  onCopyFailed?: () => void;
 }
 
-export function InstagramPreviewPanel({ review, onCopied }: InstagramPreviewPanelProps) {
+export function InstagramPreviewPanel({
+  review,
+  onCopied,
+  onCopyFailed,
+}: InstagramPreviewPanelProps) {
   const [copied, setCopied] = useState(false);
   const copiedTimerRef = useRef<number | null>(null);
 
@@ -39,6 +44,8 @@ export function InstagramPreviewPanel({ review, onCopied }: InstagramPreviewPane
         setCopied(false);
         copiedTimerRef.current = null;
       }, 1800);
+    } else {
+      onCopyFailed?.();
     }
   };
 

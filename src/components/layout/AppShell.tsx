@@ -1,7 +1,9 @@
 import {
   Archive,
+  CloudOff,
   Eye,
   EyeOff,
+  KeyRound,
   Moon,
   PenSquare,
   Search,
@@ -37,11 +39,23 @@ export function AppShell({ children }: AppShellProps) {
   const toggleTheme = useTheaterStore((s) => s.toggleTheme);
   const maskPersonalCode = useTheaterStore((s) => s.maskPersonalCode);
   const toggleMaskPersonalCode = useTheaterStore((s) => s.toggleMaskPersonalCode);
+  const storageMode = useTheaterStore((s) => s.storageMode);
+  const syncStatus = useTheaterStore((s) => s.syncStatus);
+  const hasUnsyncedChanges = useTheaterStore((s) => s.hasUnsyncedChanges);
+  const reauthenticateGoogle = useTheaterStore((s) => s.reauthenticateGoogle);
+  const flushPendingChanges = useTheaterStore((s) => s.flushPendingChanges);
   const syncOnForegroundResume = useTheaterStore((s) => s.syncOnForegroundResume);
   const showToast = useTheaterStore((s) => s.showToast);
 
   const pathnameRef = useRef(location.pathname);
   pathnameRef.current = location.pathname;
+
+  // 탭/페이지 전환 시 이전 스크롤 위치가 남지 않도록 최상단으로 초기화
+  useEffect(() => {
+    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    }
+  }, [location.pathname]);
 
   // 온라인 복귀 시 즉시 동기화(미동기화 임베딩 플러시 포함)
   useEffect(() => {
@@ -87,6 +101,14 @@ export function AppShell({ children }: AppShellProps) {
   }, [navigate, showToast, syncOnForegroundResume]);
 
   const isOnCompose = location.pathname.startsWith('/compose');
+  const showAuthBanner =
+    storageMode === 'google_drive' && syncStatus === 'auth_required';
+  const showUnsyncedBanner =
+    storageMode === 'google_drive' &&
+    syncStatus !== 'syncing' &&
+    syncStatus !== 'conflict' &&
+    !showAuthBanner &&
+    (syncStatus === 'offline_dirty' || hasUnsyncedChanges);
 
   return (
     <div className="flex min-h-dvh bg-canvas text-primary">
@@ -191,6 +213,65 @@ export function AppShell({ children }: AppShellProps) {
           </div>
         </header>
 
+        {/* 인증 만료 / 미동기화 변경사항 상단 액션 배너 */}
+        {showAuthBanner && (
+          <div
+            role="alert"
+            className="border-b border-status-warn/35 bg-status-warn/10 px-4 py-2 lg:px-6"
+          >
+            <div className="mx-auto flex max-w-6xl items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2 text-xs font-semibold text-status-warn">
+                <KeyRound className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">
+                  구글 인증 만료
+                  <span className="hidden sm:inline">
+                    {' '}
+                    · 동기화 및 미캐시 사진 로드를 위해 재인증이 필요합니다.
+                  </span>
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  void reauthenticateGoogle().catch((err) => {
+                    showToast(err instanceof Error ? err.message : '재인증 실패', 'danger');
+                  });
+                }}
+                className="shrink-0 whitespace-nowrap rounded-lg bg-status-warn px-2.5 py-1 text-[11px] font-bold text-white hover:opacity-90"
+              >
+                구글 재인증
+              </button>
+            </div>
+          </div>
+        )}
+
+        {showUnsyncedBanner && (
+          <div
+            role="status"
+            className="border-b border-status-warn/30 bg-status-warn/10 px-4 py-2 lg:px-6"
+          >
+            <div className="mx-auto flex max-w-6xl items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2 text-xs font-semibold text-status-warn">
+                <CloudOff className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">
+                  미동기화 변경사항 있음
+                  <span className="hidden sm:inline">
+                    {' '}
+                    · 기기에 안전하게 저장되었으며 온라인 시 자동 반영됩니다.
+                  </span>
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => void flushPendingChanges()}
+                className="shrink-0 whitespace-nowrap rounded-lg border border-status-warn/40 bg-surface px-2.5 py-1 text-[11px] font-bold text-status-warn hover:bg-status-warn/15"
+              >
+                지금 동기화
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Page Content */}
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 pt-4 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] lg:px-6 lg:py-6">
           {children}
@@ -202,14 +283,14 @@ export function AppShell({ children }: AppShellProps) {
         className="fixed inset-x-0 bottom-0 z-30 border-t border-subtle bg-surface/95 backdrop-blur-md pb-safe lg:hidden"
         aria-label="모바일 하단 메뉴"
       >
-        <div className="grid grid-cols-4">
+        <div className="grid h-16 grid-cols-4">
           {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
             <NavLink
               key={to}
               to={to}
               end={end}
               className={({ isActive }) =>
-                `flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-semibold transition-colors ${
+                `flex flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-colors ${
                   isActive ? 'text-velvet' : 'text-secondary'
                 }`
               }

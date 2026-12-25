@@ -8,7 +8,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { PhotoLightbox } from '@/components/common/PhotoLightbox';
 import { SortablePhotoGrid } from '@/components/common/SortablePhotoGrid';
 import { AutoCompleteInput } from '@/components/compose/AutoCompleteInput';
@@ -49,6 +49,21 @@ export function ReviewEditor({
   const [themeInput, setThemeInput] = useState('');
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [lightboxFileId, setLightboxFileId] = useState<string | null>(null);
+  const nextPostscriptIdRef = useRef(0);
+  const postscriptIdsRef = useRef<string[]>([]);
+
+  // 편집 중 이동/삭제 시 모바일 키보드 포커스가 튀지 않도록 안정 로컬 ID 유지
+  const makePostscriptId = () => `ps-${++nextPostscriptIdRef.current}`;
+  if (postscriptIdsRef.current.length !== draft.postscripts.length) {
+    if (postscriptIdsRef.current.length > draft.postscripts.length) {
+      postscriptIdsRef.current = postscriptIdsRef.current.slice(0, draft.postscripts.length);
+    } else {
+      while (postscriptIdsRef.current.length < draft.postscripts.length) {
+        postscriptIdsRef.current.push(makePostscriptId());
+      }
+    }
+  }
+  const postscriptIds = postscriptIdsRef.current;
 
   const setField = <K extends keyof ComposeDraftPayload>(
     key: K,
@@ -75,10 +90,12 @@ export function ReviewEditor({
   };
 
   const handleAddPostscript = () => {
+    postscriptIdsRef.current = [...postscriptIdsRef.current, makePostscriptId()];
     onChange((prev) => ({ ...prev, postscripts: [...prev.postscripts, ''] }));
   };
 
   const handleRemovePostscript = (index: number) => {
+    postscriptIdsRef.current = postscriptIdsRef.current.filter((_, i) => i !== index);
     onChange((prev) => ({
       ...prev,
       postscripts: prev.postscripts.filter((_, i) => i !== index),
@@ -86,8 +103,12 @@ export function ReviewEditor({
   };
 
   const handleMovePostscript = (index: number, delta: -1 | 1) => {
+    const target = index + delta;
+    if (target < 0 || target >= draft.postscripts.length) return;
+    const nextIds = [...postscriptIdsRef.current];
+    [nextIds[index], nextIds[target]] = [nextIds[target], nextIds[index]];
+    postscriptIdsRef.current = nextIds;
     onChange((prev) => {
-      const target = index + delta;
       if (target < 0 || target >= prev.postscripts.length) return prev;
       const next = [...prev.postscripts];
       [next[index], next[target]] = [next[target], next[index]];
@@ -434,7 +455,7 @@ export function ReviewEditor({
           ) : (
             <div className="space-y-2">
               {draft.postscripts.map((item, idx) => (
-                <div key={idx} className="flex items-start gap-2">
+                <div key={postscriptIds[idx]} className="flex items-start gap-2">
                   <span className="mt-2.5 select-none font-bold text-velvet">+</span>
                   <input
                     type="text"
@@ -660,6 +681,10 @@ export function ReviewEditor({
 
       <PhotoLightbox
         fileId={lightboxFileId}
+        fileIds={draft.photoFileIds}
+        initialIndex={
+          lightboxFileId ? Math.max(0, draft.photoFileIds.indexOf(lightboxFileId)) : 0
+        }
         alt="첨부 관극 사진"
         onClose={() => setLightboxFileId(null)}
       />

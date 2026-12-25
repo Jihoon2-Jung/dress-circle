@@ -1,5 +1,13 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type TouchEvent as ReactTouchEvent,
+} from 'react';
 import { X } from 'lucide-react';
+
+const SWIPE_CLOSE_THRESHOLD_PX = 90;
 
 interface ModalStackEntry {
   id: symbol;
@@ -139,6 +147,7 @@ interface BottomSheetProps {
   subtitle?: string;
   maxWidthClass?: string;
   dismissible?: boolean;
+  scrollResetKey?: string | number | null;
   children: ReactNode;
   footer?: ReactNode;
 }
@@ -150,6 +159,7 @@ export function BottomSheet({
   subtitle,
   maxWidthClass = 'md:max-w-xl',
   dismissible = true,
+  scrollResetKey,
   children,
   footer,
 }: BottomSheetProps) {
@@ -159,6 +169,54 @@ export function BottomSheet({
   dismissibleRef.current = dismissible;
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const dragStartYRef = useRef<number | null>(null);
+  const dragOffsetYRef = useRef(0);
+  const [dragOffsetY, setDragOffsetY] = useState(0);
+  const [isDraggingSheet, setIsDraggingSheet] = useState(false);
+
+  useEffect(() => {
+    if (!open) {
+      dragStartYRef.current = null;
+      dragOffsetYRef.current = 0;
+      setDragOffsetY(0);
+      setIsDraggingSheet(false);
+    }
+  }, [open]);
+
+  const handleDragStart = (e: ReactTouchEvent<HTMLDivElement>) => {
+    if (!dismissible || e.touches.length !== 1) return;
+    if (e.target instanceof Element && e.target.closest('button')) return;
+    dragStartYRef.current = e.touches[0].clientY;
+    dragOffsetYRef.current = 0;
+    setIsDraggingSheet(true);
+  };
+
+  const handleDragMove = (e: ReactTouchEvent<HTMLDivElement>) => {
+    if (dragStartYRef.current === null || e.touches.length !== 1) return;
+    const dy = Math.max(0, e.touches[0].clientY - dragStartYRef.current);
+    dragOffsetYRef.current = dy;
+    setDragOffsetY(dy);
+  };
+
+  const handleDragEnd = () => {
+    if (dragStartYRef.current === null) return;
+    const finalOffset = dragOffsetYRef.current;
+    dragStartYRef.current = null;
+    dragOffsetYRef.current = 0;
+    setIsDraggingSheet(false);
+    setDragOffsetY(0);
+    if (finalOffset >= SWIPE_CLOSE_THRESHOLD_PX && dismissibleRef.current) {
+      latestOnCloseRef.current();
+    }
+  };
+
+  useEffect(() => {
+    if (!open || scrollResetKey === undefined) return;
+    if (bodyRef.current) {
+      bodyRef.current.scrollTop = 0;
+    }
+  }, [open, scrollResetKey]);
 
   useEffect(() => {
     if (!open) return;
@@ -259,14 +317,34 @@ export function BottomSheet({
 
       <div
         ref={panelRef}
-        className={`relative z-10 flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-3xl border border-subtle bg-surface shadow-sheet md:max-h-[88dvh] md:rounded-2xl ${maxWidthClass}`}
+        style={
+          dragOffsetY > 0
+            ? { transform: `translate3d(0, ${dragOffsetY}px, 0)` }
+            : undefined
+        }
+        className={`relative z-10 flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-3xl border border-subtle bg-surface shadow-sheet md:max-h-[88dvh] md:rounded-2xl ${
+          isDraggingSheet ? 'transition-none' : 'transition-transform duration-200 ease-out'
+        } ${maxWidthClass}`}
       >
-        <div className="flex touch-none justify-center pt-2.5 pb-1 md:hidden">
+        <div
+          data-testid="bottom-sheet-handle"
+          onTouchStart={handleDragStart}
+          onTouchMove={handleDragMove}
+          onTouchEnd={handleDragEnd}
+          onTouchCancel={handleDragEnd}
+          className="flex touch-none justify-center pt-2.5 pb-1 md:hidden"
+        >
           <div className="h-1 w-10 rounded-full bg-subtle" />
         </div>
 
         {(title || subtitle) && (
-          <div className="flex touch-none items-start justify-between gap-3 border-b border-subtle px-5 py-3.5">
+          <div
+            onTouchStart={handleDragStart}
+            onTouchMove={handleDragMove}
+            onTouchEnd={handleDragEnd}
+            onTouchCancel={handleDragEnd}
+            className="flex touch-none items-start justify-between gap-3 border-b border-subtle px-5 py-3.5"
+          >
             <div className="min-w-0">
               {title && (
                 <h2 className="truncate text-base font-bold text-primary md:text-lg">{title}</h2>
@@ -289,6 +367,7 @@ export function BottomSheet({
         )}
 
         <div
+          ref={bodyRef}
           className={
             footer
               ? 'min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4'

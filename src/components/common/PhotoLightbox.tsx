@@ -1,4 +1,4 @@
-import { X, ZoomIn, ZoomOut, ImageOff, KeyRound } from 'lucide-react';
+import { ChevronLeft, ChevronRight, X, ZoomIn, ZoomOut, ImageOff, KeyRound } from 'lucide-react';
 import {
   useCallback,
   useEffect,
@@ -16,6 +16,8 @@ const ZOOM_EPSILON = 0.02;
 const DOUBLE_TAP_MAX_DELAY_MS = 300;
 const DOUBLE_TAP_MAX_DISTANCE_PX = 36;
 const TAP_MAX_MOVE_PX = 12;
+const SWIPE_MIN_DISTANCE_PX = 50;
+const SWIPE_HORIZONTAL_RATIO = 1.3;
 const SYNTHETIC_CLICK_GUARD_MS = 450;
 
 export interface LightboxTransform {
@@ -128,14 +130,81 @@ function suppressGhostClickAfterTouchClose(): void {
 
 interface PhotoLightboxProps {
   fileId: string | null;
+  fileIds?: string[];
+  initialIndex?: number;
   alt?: string;
   onClose: () => void;
 }
 
-export function PhotoLightbox({ fileId, alt = '관극 사진', onClose }: PhotoLightboxProps) {
-  const { url, status } = usePhotoState(fileId);
+export function PhotoLightbox({
+  fileId,
+  fileIds,
+  initialIndex,
+  alt = '관극 사진',
+  onClose,
+}: PhotoLightboxProps) {
+  const galleryIds =
+    fileIds && fileIds.length > 0 ? fileIds : fileId ? [fileId] : [];
+  const galleryKey = galleryIds.join(',');
+  const hasMultiple = galleryIds.length >= 2;
+
+  const computeInitialIndex = () => {
+    if (!fileId || galleryIds.length === 0) return 0;
+    if (
+      typeof initialIndex === 'number' &&
+      initialIndex >= 0 &&
+      initialIndex < galleryIds.length
+    ) {
+      return initialIndex;
+    }
+    const found = galleryIds.indexOf(fileId);
+    return found >= 0 ? found : 0;
+  };
+
+  const [activeIndex, setActiveIndex] = useState<number>(computeInitialIndex);
+
+  useEffect(() => {
+    if (!fileId) {
+      setActiveIndex(0);
+      return;
+    }
+    if (
+      typeof initialIndex === 'number' &&
+      initialIndex >= 0 &&
+      initialIndex < galleryIds.length
+    ) {
+      setActiveIndex(initialIndex);
+      return;
+    }
+    const found = galleryIds.indexOf(fileId);
+    setActiveIndex(found >= 0 ? found : 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fileId, initialIndex, galleryKey]);
+
+  const safeIndex =
+    galleryIds.length > 0 ? Math.min(Math.max(activeIndex, 0), galleryIds.length - 1) : 0;
+  const activeFileId = fileId ? (galleryIds[safeIndex] ?? fileId) : null;
+
+  const { url, status } = usePhotoState(activeFileId);
   const latestOnCloseRef = useRef(onClose);
   latestOnCloseRef.current = onClose;
+
+  const goPrev = useCallback(() => {
+    if (!hasMultiple) return;
+    setActiveIndex((prev) => Math.max(0, prev - 1));
+  }, [hasMultiple]);
+
+  const goNext = useCallback(() => {
+    if (!hasMultiple) return;
+    setActiveIndex((prev) => Math.min(galleryIds.length - 1, prev + 1));
+  }, [hasMultiple, galleryIds.length]);
+
+  const goPrevRef = useRef(goPrev);
+  goPrevRef.current = goPrev;
+  const goNextRef = useRef(goNext);
+  goNextRef.current = goNext;
+  const hasMultipleRef = useRef(hasMultiple);
+  hasMultipleRef.current = hasMultiple;
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
@@ -252,12 +321,27 @@ export function PhotoLightbox({ fileId, alt = '관극 사진', onClose }: PhotoL
   );
 
   useEffect(() => {
-    if (!fileId) return;
+    if (!activeFileId) return;
     return registerModalLayer(
       () => true,
       () => latestOnCloseRef.current(),
     );
-  }, [fileId]);
+  }, [activeFileId]);
+
+  useEffect(() => {
+    if (!activeFileId || !hasMultiple) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        goPrevRef.current();
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        goNextRef.current();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [activeFileId, hasMultiple]);
 
   useEffect(() => {
     transformRef.current = IDENTITY_TRANSFORM;
@@ -270,10 +354,10 @@ export function PhotoLightbox({ fileId, alt = '관극 사진', onClose }: PhotoL
     touchStateRef.current.hadMultiTouch = false;
     touchStateRef.current.moved = false;
     mouseDragRef.current.active = false;
-  }, [fileId, url]);
+  }, [activeFileId, safeIndex, url]);
 
   useEffect(() => {
-    if (!fileId || !url) return;
+    if (!activeFileId || !url) return;
     const handleResize = () => {
       const current = transformRef.current;
       if (current.scale <= MIN_SCALE + ZOOM_EPSILON) return;
@@ -281,11 +365,11 @@ export function PhotoLightbox({ fileId, alt = '관극 사진', onClose }: PhotoL
     };
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
-  }, [applyTransform, fileId, getBounds, url]);
+  }, [activeFileId, applyTransform, getBounds, url]);
 
   useEffect(() => {
     const stage = stageRef.current;
-    if (!fileId || !url || !stage) return;
+    if (!activeFileId || !url || !stage) return;
 
     const isInsideImage = (target: EventTarget | null) => {
       const img = imgRef.current;
@@ -415,7 +499,11 @@ export function PhotoLightbox({ fileId, alt = '관극 사진', onClose }: PhotoL
       }
 
       lastTouchEndTimeRef.current = Date.now();
-      const wasTap = state.mode === 'tap-candidate' && !state.hadMultiTouch && !state.moved;
+      const prevMode = state.mode;
+      const hadMultiTouch = state.hadMultiTouch;
+      const startX = state.startX;
+      const startY = state.startY;
+      const wasTap = prevMode === 'tap-candidate' && !hadMultiTouch && !state.moved;
       const startedOnImage = state.startedOnImage;
       state.mode = 'idle';
       state.hadMultiTouch = false;
@@ -431,12 +519,41 @@ export function PhotoLightbox({ fileId, alt = '관극 사진', onClose }: PhotoL
         }
       }
 
-      if (!wasTap || e.type === 'touchcancel') {
+      if (e.type === 'touchcancel') {
         return;
       }
 
       const changed = e.changedTouches[0];
       if (!changed) return;
+
+      // 1x 배율에서 수평 스와이프로 이전/다음 사진 전환
+      if (
+        !wasTap &&
+        prevMode === 'tap-candidate' &&
+        !hadMultiTouch &&
+        hasMultipleRef.current &&
+        transformRef.current.scale <= MIN_SCALE + ZOOM_EPSILON
+      ) {
+        const swipeDx = changed.clientX - startX;
+        const swipeDy = changed.clientY - startY;
+        if (
+          Math.abs(swipeDx) > SWIPE_MIN_DISTANCE_PX &&
+          Math.abs(swipeDx) > Math.abs(swipeDy) * SWIPE_HORIZONTAL_RATIO
+        ) {
+          e.preventDefault();
+          lastTapRef.current = null;
+          if (swipeDx < 0) {
+            goNextRef.current();
+          } else {
+            goPrevRef.current();
+          }
+          return;
+        }
+      }
+
+      if (!wasTap) {
+        return;
+      }
 
       const now = Date.now();
       const prevTap = lastTapRef.current;
@@ -503,10 +620,10 @@ export function PhotoLightbox({ fileId, alt = '관극 사진', onClose }: PhotoL
       stage.removeEventListener('gesturestart', handlePreventGesture);
       stage.removeEventListener('gesturechange', handlePreventGesture);
     };
-  }, [applyTransform, fileId, getBounds, getStageOffset, resetZoom, toggleDoubleTapZoom, url]);
+  }, [activeFileId, applyTransform, getBounds, getStageOffset, resetZoom, toggleDoubleTapZoom, url]);
 
   useEffect(() => {
-    if (!fileId || !url) return;
+    if (!activeFileId || !url) return;
 
     const handleMouseMove = (e: MouseEvent) => {
       const drag = mouseDragRef.current;
@@ -543,11 +660,12 @@ export function PhotoLightbox({ fileId, alt = '관극 사진', onClose }: PhotoL
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseup', handleMouseUp);
     };
-  }, [applyTransform, fileId, getBounds, url]);
+  }, [activeFileId, applyTransform, getBounds, url]);
 
-  if (!fileId) return null;
+  if (!activeFileId) return null;
 
   const isZoomed = transform.scale > MIN_SCALE + ZOOM_EPSILON;
+  const displayAlt = hasMultiple ? `${alt} (${safeIndex + 1}/${galleryIds.length})` : alt;
 
   const handleToggleZoomButton = () => {
     if (!url) return;
@@ -604,8 +722,17 @@ export function PhotoLightbox({ fileId, alt = '관극 사진', onClose }: PhotoL
       className="fixed inset-0 z-[60] select-none overflow-hidden bg-black/85 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
-      aria-label={alt}
+      aria-label={displayAlt}
     >
+      {hasMultiple && (
+        <div
+          className="pointer-events-none absolute left-4 top-[calc(1rem+env(safe-area-inset-top,0px))] z-20 rounded-full bg-black/60 px-3 py-1.5 text-xs font-bold tabular-nums text-white"
+          aria-live="polite"
+        >
+          {safeIndex + 1} / {galleryIds.length}
+        </div>
+      )}
+
       <div
         className="absolute right-4 top-[calc(1rem+env(safe-area-inset-top,0px))] z-20 flex items-center gap-2"
         onClick={(e) => e.stopPropagation()}
@@ -628,6 +755,37 @@ export function PhotoLightbox({ fileId, alt = '관극 사진', onClose }: PhotoL
         </button>
       </div>
 
+      {hasMultiple && (
+        <>
+          <button
+            type="button"
+            disabled={safeIndex <= 0}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              goPrev();
+            }}
+            className="absolute left-3 top-1/2 z-20 -translate-y-1/2 rounded-full bg-black/55 p-2 text-white transition-colors hover:bg-black/80 disabled:cursor-not-allowed disabled:opacity-30"
+            aria-label="이전 사진"
+          >
+            <ChevronLeft className="h-6 w-6" />
+          </button>
+          <button
+            type="button"
+            disabled={safeIndex >= galleryIds.length - 1}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              goNext();
+            }}
+            className="absolute right-3 top-1/2 z-20 -translate-y-1/2 rounded-full bg-black/55 p-2 text-white transition-colors hover:bg-black/80 disabled:cursor-not-allowed disabled:opacity-30"
+            aria-label="다음 사진"
+          >
+            <ChevronRight className="h-6 w-6" />
+          </button>
+        </>
+      )}
+
       <div
         ref={stageRef}
         data-testid="photo-lightbox-stage"
@@ -642,7 +800,7 @@ export function PhotoLightbox({ fileId, alt = '관극 사진', onClose }: PhotoL
           <img
             ref={imgRef}
             src={url}
-            alt={alt}
+            alt={displayAlt}
             draggable={false}
             data-scale={transform.scale.toFixed(2)}
             style={{
