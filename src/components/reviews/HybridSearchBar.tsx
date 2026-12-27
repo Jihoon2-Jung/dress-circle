@@ -39,7 +39,7 @@ export function HybridSearchBar({
           }}
           placeholder="제목·초성(ㅈㅆㄱㅇ)·공연장·배우 또는 문장으로 맥락 검색..."
           aria-label="관극 후기 검색"
-          className="w-full bg-transparent text-base text-primary placeholder:text-muted focus:outline-none sm:text-sm"
+          className="w-full min-w-0 bg-transparent text-base text-primary placeholder:text-muted focus:outline-none sm:text-sm"
         />
 
         {query && (

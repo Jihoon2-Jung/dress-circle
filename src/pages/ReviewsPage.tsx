@@ -656,12 +656,12 @@ export function ReviewsPage() {
 
         {/* 상세 필터 바 (사용자가 '필터 · 정렬' 토글로 직접 열기/접기) */}
         {filtersExpanded && (
-          <div className="grid gap-2.5 rounded-2xl border border-subtle bg-surface p-3.5 shadow-card sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-2.5 overflow-hidden rounded-2xl border border-subtle bg-surface p-3.5 shadow-card sm:grid-cols-2 lg:grid-cols-3">
             <select
               aria-label="기록 유형 필터 선택"
               value={searchFilter.recordType}
               onChange={(e) => setSearchFilter({ recordType: e.target.value as RecordTypeFilter })}
-              className="rounded-xl border border-subtle bg-elevated/60 px-3 py-2 text-base font-medium text-primary focus:border-velvet focus:outline-none sm:text-xs"
+              className="w-full min-w-0 max-w-full rounded-xl border border-subtle bg-elevated/60 px-3 py-2 text-base font-medium text-primary focus:border-velvet focus:outline-none sm:text-xs"
             >
               <option value="all">모든 기록 유형</option>
               <option value="with_review">후기 작성본만</option>
@@ -672,7 +672,7 @@ export function ReviewsPage() {
               aria-label="공연장 필터"
               value={searchFilter.venue}
               onChange={(e) => setSearchFilter({ venue: e.target.value, venueLabel: null })}
-              className="rounded-xl border border-subtle bg-elevated/60 px-3 py-2 text-base font-medium text-primary focus:border-velvet focus:outline-none sm:text-xs"
+              className="w-full min-w-0 max-w-full rounded-xl border border-subtle bg-elevated/60 px-3 py-2 text-base font-medium text-primary focus:border-velvet focus:outline-none sm:text-xs"
             >
               <option value="all">모든 공연장</option>
               {searchFilter.venue.startsWith('complex:') && (
@@ -691,7 +691,7 @@ export function ReviewsPage() {
               aria-label="극단·인물 필터"
               value={searchFilter.entity}
               onChange={(e) => setSearchFilter({ entity: e.target.value })}
-              className="rounded-xl border border-subtle bg-elevated/60 px-3 py-2 text-base font-medium text-primary focus:border-velvet focus:outline-none sm:text-xs"
+              className="w-full min-w-0 max-w-full rounded-xl border border-subtle bg-elevated/60 px-3 py-2 text-base font-medium text-primary focus:border-velvet focus:outline-none sm:text-xs"
             >
               <option value="all">모든 극단 · 연출 · 배우</option>
               {filterOptions.entities.map((ent) => (
@@ -707,7 +707,7 @@ export function ReviewsPage() {
               onChange={(e) =>
                 setSearchFilter({ recommendation: e.target.value as RecommendationFilter })
               }
-              className="rounded-xl border border-subtle bg-elevated/60 px-3 py-2 text-base font-medium text-primary focus:border-velvet focus:outline-none sm:text-xs"
+              className="w-full min-w-0 max-w-full rounded-xl border border-subtle bg-elevated/60 px-3 py-2 text-base font-medium text-primary focus:border-velvet focus:outline-none sm:text-xs"
             >
               <option value="all">모든 후기 상태</option>
               <option value="recommended">추천 명시 글</option>
@@ -720,7 +720,7 @@ export function ReviewsPage() {
               aria-label="정렬 기준"
               value={searchFilter.sortBy}
               onChange={(e) => setSearchFilter({ sortBy: e.target.value as ReviewSortOrder })}
-              className="rounded-xl border border-subtle bg-elevated/60 px-3 py-2 text-base font-medium text-primary focus:border-velvet focus:outline-none sm:text-xs"
+              className="w-full min-w-0 max-w-full rounded-xl border border-subtle bg-elevated/60 px-3 py-2 text-base font-medium text-primary focus:border-velvet focus:outline-none sm:text-xs"
             >
               <option value="date_desc">최신 관극일순 (검색 시 관련도순)</option>
               <option value="relevance">관련도순</option>
@@ -728,23 +728,23 @@ export function ReviewsPage() {
               <option value="title_asc">작품명 가나다순</option>
             </select>
 
-            <label className="flex cursor-pointer items-center justify-between rounded-xl border border-subtle bg-elevated/60 px-3 py-2 text-xs font-semibold text-primary">
-              <span>N차(2회 이상)만</span>
+            <label className="flex w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-xl border border-subtle bg-elevated/60 px-3 py-2 text-xs font-semibold text-primary">
+              <span className="truncate">N차(2회 이상)만</span>
               <input
                 type="checkbox"
                 checked={searchFilter.rewatchOnly}
                 onChange={(e) => setSearchFilter({ rewatchOnly: e.target.checked })}
-                className="h-4 w-4 accent-velvet"
+                className="h-4 w-4 shrink-0 accent-velvet"
               />
             </label>
 
-            <label className="flex cursor-pointer items-center justify-between rounded-xl border border-subtle bg-elevated/60 px-3 py-2 text-xs font-semibold text-primary">
-              <span>사진 없는 후기만</span>
+            <label className="flex w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-xl border border-subtle bg-elevated/60 px-3 py-2 text-xs font-semibold text-primary">
+              <span className="truncate">사진 없는 후기만</span>
               <input
                 type="checkbox"
                 checked={searchFilter.missingPhotosOnly}
                 onChange={(e) => setSearchFilter({ missingPhotosOnly: e.target.checked })}
-                className="h-4 w-4 accent-velvet"
+                className="h-4 w-4 shrink-0 accent-velvet"
               />
             </label>
           </div>

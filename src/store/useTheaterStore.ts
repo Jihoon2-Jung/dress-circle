@@ -991,14 +991,28 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
       } catch (err) {
         if (err instanceof AuthRequiredError) {
           set({ syncStatus: 'auth_required', syncError: err.message });
+          if (!options.silent) {
+            get().showToast(err.message, 'warn');
+          }
           return false;
         }
         if (err instanceof FileNotFoundError) {
           set({ fileId: null, syncStatus: 'error', syncError: err.message });
+          if (!options.silent) {
+            get().showToast('원격 theater_db.json 파일을 찾지 못했습니다. 다시 시도해 주세요.', 'danger');
+          }
           return false;
         }
-        const message = err instanceof Error ? err.message : '동기화 조회 중 오류가 발생했습니다.';
+        const rawMessage = err instanceof Error ? err.message : '동기화 조회 중 오류가 발생했습니다.';
+        const isSchemaMismatch =
+          err instanceof Error && (err.name === 'ZodError' || rawMessage.includes('invalid_'));
+        const message = isSchemaMismatch
+          ? '원격 DB 형식이 현재 앱 버전과 맞지 않습니다. 앱을 최신 버전으로 업데이트해 주세요.'
+          : rawMessage;
         set({ syncStatus: 'error', syncError: message });
+        if (!options.silent) {
+          get().showToast(`동기화 실패: ${message}`, 'danger');
+        }
         return false;
       }
     },

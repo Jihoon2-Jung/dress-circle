@@ -3,6 +3,7 @@ import { useTheaterStore } from '@/store/useTheaterStore';
 
 export function SyncBadge() {
   const syncStatus = useTheaterStore((s) => s.syncStatus);
+  const syncError = useTheaterStore((s) => s.syncError);
   const storageMode = useTheaterStore((s) => s.storageMode);
   const hasUnsyncedChanges = useTheaterStore((s) => s.hasUnsyncedChanges);
   const reauthenticateGoogle = useTheaterStore((s) => s.reauthenticateGoogle);
@@ -78,6 +79,7 @@ export function SyncBadge() {
         type="button"
         onClick={() => void pullFromRemote({ skipModifiedTimeCheck: true })}
         className="inline-flex items-center gap-1.5 rounded-full border border-status-danger/30 bg-status-danger/10 px-2.5 py-1 text-[11px] font-semibold text-status-danger"
+        title={syncError ?? '동기화 실패 — 클릭해 다시 시도'}
       >
         <RefreshCw className="h-3.5 w-3.5" />
         동기화 재시도

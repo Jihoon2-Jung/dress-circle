@@ -506,4 +506,35 @@ describe('티켓 기록 스키마 · 병합 · 번들 체크포인트 · 검색 
     expect(screen.getByText('후기 1편 기준')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /추천 1편 \(100%\)/ })).toBeInTheDocument();
   });
+
+  it('ReviewsPage 상세 필터 패널은 긴 옵션이 있어도 모바일에서 가로로 넘치지 않도록 grid-cols-1 및 w-full min-w-0 max-w-full 제약을 유지한다', async () => {
+    const user = userEvent.setup();
+    const db = createEmptyTheaterDatabase();
+    db.reviews = [
+      makeReview({
+        id: 'long-venue-rev',
+        venue: '매우 긴 복합 공연장 이름 테스트 아주 긴 소극장 제3관 별관 스튜디오',
+        selectionReason: '극단 아주 긴 이름의 연극 제작사 · 연출가 홍길동 · 배우 다수 출연',
+      }),
+    ];
+    await useTheaterStore.getState().startLocalTestMode(db);
+
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <ReviewsPage />
+      </MemoryRouter>,
+    );
+
+    await user.click(screen.getByRole('button', { name: /필터 · 정렬/ }));
+    const venueSelect = screen.getByLabelText('공연장 필터');
+    const gridPanel = venueSelect.parentElement!;
+    expect(gridPanel.className).toContain('grid-cols-1');
+    expect(gridPanel.className).toContain('overflow-hidden');
+
+    for (const sel of Array.from(gridPanel.querySelectorAll('select'))) {
+      expect(sel.className).toContain('w-full');
+      expect(sel.className).toContain('min-w-0');
+      expect(sel.className).toContain('max-w-full');
+    }
+  });
 });

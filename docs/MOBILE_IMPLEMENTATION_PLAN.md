@@ -1,7 +1,7 @@
 # JH Dress Circle — 모바일 앱(iOS 중심 · Android 선행 호환) 전환 마스터 구현 계획 (`MOBILE_IMPLEMENTATION_PLAN`)
 
 > **연관 문서 (모바일 시리즈):**
-> - **상태:** **Phase 1~4 (M1~M3 코드·iOS 스캐폴딩·CI 전체) 완료 · M4 운영 설정 및 iPhone 실기기 E2E 검증 대기** (`npm run typecheck` 0오류, Vitest 10개 스위트 87건 + Python unittest 7건 = 총 94건 통과, 웹 PWA + Capacitor 듀얼 빌드 · `npx cap sync ios` · `plutil -lint` · Actions YAML/Bash 문법 검증 통과)
+> - **상태:** **Phase 1~4 (M1~M3 코드·iOS 스캐폴딩·CI 전체) 완료 · M4 운영 설정 및 iPhone 실기기 E2E 검증 완료 + 티켓 슬롯/모바일 `<select>` 오버플로 수정 반영** (`npm run typecheck` 0오류, Vitest 11개 스위트 101건 + Python unittest 10건 = 총 111건 통과, 웹 PWA + Capacitor 듀얼 빌드 검증 통과)
 > - **마스터 구현 계획:** `MOBILE_IMPLEMENTATION_PLAN.md` (본 문서)
 > - **iOS 개발 상세 작업지시서 (AI 구현용):** [SPEC_MOBILE_IOS.md](./SPEC_MOBILE_IOS.md)
 > - **기존 웹앱 명세:** [SPEC_1_UI_ARCH.md](./SPEC_1_UI_ARCH.md) · [SPEC_2_DATA_EXEC.md](./SPEC_2_DATA_EXEC.md) · [IMPLEMENTATION_PLAN.md](./IMPLEMENTATION_PLAN.md)
@@ -91,10 +91,10 @@ flowchart TD
 | `src/pages/OnboardingView.tsx` | 수정 | `hasGoogleClientId()` → `isAuthConfigured()` 교체, 루트 상하 Safe-Area 패딩 및 네이티브 저장소 안내 분기 |
 | `src/pages/SettingsPage.tsx` | 수정 | `isAuthConfigured()` 교체, `authUserEmail` + 2줄 `자동 갱신` 배지, `handleExportJson` → `exportJsonWithNativeShare`, `.json` `accept` 확장 |
 | `src/pages/ComposePage.tsx` | 수정 | `handleSave(true)` 시 `copyTextToClipboard()` 반환값(`boolean`) 체크 후 실패 경고 토스트 분기 |
-| `src/pages/ReviewsPage.tsx` · `ArchivePage.tsx` | 수정 | 모바일 `<select>` 폰트 크기 `text-xs` → `text-base sm:text-xs` 보정 (총 5곳) |
+| `src/pages/ReviewsPage.tsx` · `ArchivePage.tsx` · `SettingsPage.tsx` · `src/index.css` | 수정 | 모바일 `<select>` 폰트 크기 `text-base sm:text-xs` + `grid-cols-1`/`w-full min-w-0 max-w-full`/전역 `select` 폭 제약으로 iOS WKWebView 긴 옵션 가로 오버플로 차단 |
 | `ios/**` | 신규 | `npx cap add ios --packagemanager SPM` + Swift 플러그인/뷰컨트롤러/SceneDelegate/xcconfig/Info.plist/pbxproj/1024px AppIcon & Splash |
-| `.github/workflows/ios-ipa.yml` | 신규 | `xcode-27` 무서명 `.ipa` 빌드 + Secrets 검증 + `VITE_EMBEDDING_WORKER_URL` 주입 + Info.plist 권한/OAuth 검증 |
-| `tests/mobileNative.test.ts` · `tests/photoLightbox.test.tsx` | 신규 | 네이티브 인증/스토어/클립보드/앨범피커/브릿지 단위 테스트 + `PhotoLightbox` 줌/Ghost-Click/`BottomSheet` 잠금 회귀 테스트 |
+| `.github/workflows/ios-ipa.yml` | 신규 | `xcode-27` 무서명 `.ipa` 빌드 + Secrets 검증 + `VITE_EMBEDDING_WORKER_URL` 주입 + Python 임포터 CI용 격리 venv `Pillow` 설치 + Info.plist 권한/OAuth 검증 |
+| `tests/mobileNative.test.ts` · `tests/photoLightbox.test.tsx` · `tests/ticketRecords.test.tsx` | 신규 | 네이티브 인증/스토어/클립보드/앨범피커/브릿지 단위 테스트 + `PhotoLightbox` 줌/Ghost-Click/`BottomSheet` 잠금 + 티켓/모바일 필터 폭 제약 회귀 테스트 |
 
 ---
 

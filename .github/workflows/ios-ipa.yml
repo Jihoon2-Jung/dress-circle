@@ -49,7 +49,8 @@ jobs:
         run: |
           npm run typecheck
           npm run test
-          python3 -m unittest discover -s tests -p "test_*.py" -v
+          python3 -m venv /tmp/ci-py && /tmp/ci-py/bin/pip install --quiet Pillow
+          /tmp/ci-py/bin/python -m unittest discover -s tests -p "test_*.py" -v
 
       - name: Build Capacitor web bundle & sync iOS
         env:

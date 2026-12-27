@@ -1176,12 +1176,12 @@ export function SettingsPage() {
         {/* 임의 수동 일괄 변경 */}
         <div className="space-y-2 rounded-xl border border-dashed border-subtle bg-elevated/40 p-3.5 text-xs">
           <div className="font-bold text-primary">임의 공연장 직접 변경 / 병합</div>
-          <div className="grid gap-2 sm:grid-cols-12">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
             <select
               aria-label="변경할 기존 공연장 선택"
               value={manualSourceVenue}
               onChange={(e) => setManualSourceVenue(e.target.value)}
-              className="rounded-xl border border-subtle bg-surface px-3 py-2 text-base text-primary sm:col-span-5 sm:text-xs focus:border-velvet focus:outline-none"
+              className="w-full min-w-0 max-w-full rounded-xl border border-subtle bg-surface px-3 py-2 text-base text-primary sm:col-span-5 sm:text-xs focus:border-velvet focus:outline-none"
             >
               <option value="">기존 공연장 선택...</option>
               {rawVenueOptions.map((opt) => (
@@ -1197,13 +1197,13 @@ export function SettingsPage() {
               onChange={(e) => setManualTargetVenue(e.target.value)}
               placeholder="새 대표 공연장명 입력 (예: LG아트센터 시그니처홀)"
               aria-label="새 대표 공연장명 입력"
-              className="rounded-xl border border-subtle bg-surface px-3 py-2 text-base text-primary sm:col-span-5 sm:text-xs focus:border-velvet focus:outline-none"
+              className="w-full min-w-0 max-w-full rounded-xl border border-subtle bg-surface px-3 py-2 text-base text-primary sm:col-span-5 sm:text-xs focus:border-velvet focus:outline-none"
             />
 
             <button
               type="button"
               onClick={handleRequestManualVenueMerge}
-              className="rounded-xl border border-subtle bg-surface px-3 py-2 text-xs font-bold text-primary hover:border-velvet/40 hover:text-velvet sm:col-span-2"
+              className="w-full rounded-xl border border-subtle bg-surface px-3 py-2 text-xs font-bold text-primary hover:border-velvet/40 hover:text-velvet sm:col-span-2"
             >
               일괄 변경
             </button>
