@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BottomSheet } from '@/components/common/BottomSheet';
 import { ConflictModal } from '@/components/common/ConflictModal';
@@ -1190,5 +1190,90 @@ describe('UI 컴포넌트 통합 테스트 (ComposePage & ReviewsPage)', () => {
     await user.click(screen.getAllByRole('button', { name: '부록 삭제' })[0]);
     expect(screen.getByLabelText('부록 1')).toBe(inputA);
     expect(screen.getByLabelText('부록 1')).toHaveValue('부록 A');
+  });
+
+  it('Dress Circle 브랜드 클릭 시 메인(/)으로 이동하고 필터 초기화·원격 새로고침을 실행한다', async () => {
+    const db = seedSampleDb();
+    await useTheaterStore.getState().startLocalTestMode(db);
+    useTheaterStore.getState().setSearchFilter({ query: '고선웅', year: '2026' });
+
+    const pullSpy = vi.fn().mockResolvedValue(false);
+    useTheaterStore.setState({
+      storageMode: 'google_drive',
+      syncStatus: 'synced',
+      hasUnsyncedChanges: false,
+      pullFromRemote: pullSpy,
+    });
+
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={['/archive']}>
+        <AppShell>
+          <Routes>
+            <Route path="/" element={<ReviewsPage />} />
+            <Route path="/archive" element={<ArchivePage />} />
+          </Routes>
+        </AppShell>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole('heading', { name: '관극 아카이브' })).toBeInTheDocument();
+    const brandButtons = screen.getAllByRole('button', {
+      name: 'Dress Circle 메인으로 이동 및 새로고침',
+    });
+    expect(brandButtons.length).toBeGreaterThanOrEqual(2);
+
+    await user.click(brandButtons[1]);
+
+    await waitFor(() => {
+      expect(screen.getByText('조씨 고아, 복수의 씨앗')).toBeInTheDocument();
+    });
+    expect(useTheaterStore.getState().searchFilter.query).toBe('');
+    expect(useTheaterStore.getState().searchFilter.year).toBe('all');
+    expect(pullSpy).toHaveBeenCalledWith({ skipModifiedTimeCheck: true });
+  });
+
+  it('ArchivePage 다수 연도(15개년) 렌더링 시 연도 차트는 내부 가로 스크롤하고 월별 12개월 차트 카드가 min-w-0으로 잘리지 않는다', async () => {
+    const db = createEmptyTheaterDatabase();
+    db.reviews = Array.from({ length: 15 }, (_, idx) => {
+      const year = 2012 + idx;
+      const month = String((idx % 12) + 1).padStart(2, '0');
+      return parseTheaterReview({
+        id: `multi-yr-${year}`,
+        title: `테스트 공연 ${year}`,
+        watchedDate: `${year}-${month}-15`,
+        personalCode: '',
+        showTime: '19:30',
+        venue: '대학로 테스트극장',
+        selectionReason: '',
+        critique: { directionAndScript: '연도별 차트 테스트', acting: '', stagecraft: '' },
+        postscripts: [],
+        hashtags: [],
+        hideHashtagsOnCopy: false,
+        internalThemes: [],
+        createdAt: `${year}-${month}-15T10:00:00.000Z`,
+        updatedAt: `${year}-${month}-15T10:00:00.000Z`,
+      });
+    });
+    await useTheaterStore.getState().startLocalTestMode(db);
+
+    render(
+      <MemoryRouter initialEntries={['/archive']}>
+        <ArchivePage />
+      </MemoryRouter>,
+    );
+
+    const yearlyScroll = screen.getByTestId('yearly-chart-scroll');
+    expect(yearlyScroll).toHaveClass('overflow-x-auto');
+    expect(yearlyScroll.closest('section')).toHaveClass('min-w-0');
+    expect(screen.getByText('좌우 스크롤 · 막대 클릭 → 연도 필터')).toBeInTheDocument();
+
+    const monthlyBars = screen.getByTestId('monthly-chart-bars');
+    expect(monthlyBars.closest('section')).toHaveClass('min-w-0');
+    const monthButtons = within(monthlyBars).getAllByRole('button');
+    expect(monthButtons).toHaveLength(12);
+    for (const btn of monthButtons) {
+      expect(btn).toHaveClass('min-w-0', 'flex-1');
+    }
   });
 });

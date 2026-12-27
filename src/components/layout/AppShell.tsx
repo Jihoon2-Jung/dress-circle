@@ -44,7 +44,9 @@ export function AppShell({ children }: AppShellProps) {
   const hasUnsyncedChanges = useTheaterStore((s) => s.hasUnsyncedChanges);
   const reauthenticateGoogle = useTheaterStore((s) => s.reauthenticateGoogle);
   const flushPendingChanges = useTheaterStore((s) => s.flushPendingChanges);
+  const pullFromRemote = useTheaterStore((s) => s.pullFromRemote);
   const syncOnForegroundResume = useTheaterStore((s) => s.syncOnForegroundResume);
+  const resetSearchFilter = useTheaterStore((s) => s.resetSearchFilter);
   const showToast = useTheaterStore((s) => s.showToast);
 
   const pathnameRef = useRef(location.pathname);
@@ -110,12 +112,35 @@ export function AppShell({ children }: AppShellProps) {
     !showAuthBanner &&
     (syncStatus === 'offline_dirty' || hasUnsyncedChanges);
 
+  const handleBrandRefresh = () => {
+    resetSearchFilter();
+    navigate('/', { state: { homeRefreshNonce: Date.now() } });
+    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+      window.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
+    }
+    if (storageMode !== 'google_drive') return;
+    if (syncStatus === 'syncing' || syncStatus === 'conflict' || syncStatus === 'auth_required') {
+      return;
+    }
+    if (hasUnsyncedChanges || syncStatus === 'offline_dirty') {
+      void flushPendingChanges();
+      return;
+    }
+    void pullFromRemote({ skipModifiedTimeCheck: true });
+  };
+
   return (
     <div className="flex min-h-dvh bg-canvas text-primary">
       {/* Desktop Sidebar (>= lg, 240px) */}
       <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:flex lg:w-[240px] lg:flex-col lg:border-r lg:border-subtle lg:bg-surface">
-        <div className="flex items-center gap-3 border-b border-subtle px-5 py-5">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-velvet text-white shadow-sm">
+        <button
+          type="button"
+          onClick={handleBrandRefresh}
+          aria-label="Dress Circle 메인으로 이동 및 새로고침"
+          title="메인으로 이동 및 최신 데이터 새로고침"
+          className="flex w-full items-center gap-3 border-b border-subtle px-5 py-5 text-left transition-colors hover:bg-elevated/60 active:opacity-80"
+        >
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-velvet text-white shadow-sm">
             <Theater className="h-5 w-5" />
           </div>
           <div className="min-w-0">
@@ -124,7 +149,7 @@ export function AppShell({ children }: AppShellProps) {
             </h1>
             <p className="tabular-nums text-[11px] text-secondary">관극 아카이브 · {reviewCount}편</p>
           </div>
-        </div>
+        </button>
 
         <nav className="flex-1 space-y-1.5 p-3" aria-label="주요 메뉴">
           {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
@@ -156,12 +181,20 @@ export function AppShell({ children }: AppShellProps) {
         {/* Top Utility Header */}
         <header className="sticky top-0 z-20 border-b border-subtle bg-surface/90 backdrop-blur-md pt-safe">
           <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-4 lg:px-6">
-            <div className="flex items-center gap-2.5 lg:hidden">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-velvet text-white">
+            <button
+              type="button"
+              onClick={handleBrandRefresh}
+              aria-label="Dress Circle 메인으로 이동 및 새로고침"
+              title="메인으로 이동 및 최신 데이터 새로고침"
+              className="flex items-center gap-2.5 rounded-xl py-1 pr-1.5 text-left transition-opacity hover:opacity-85 active:opacity-70 lg:hidden"
+            >
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-velvet text-white">
                 <Theater className="h-4 w-4" />
               </div>
-              <span className="font-serif text-sm font-bold tracking-tight">Dress Circle</span>
-            </div>
+              <span className="font-serif text-sm font-bold tracking-tight text-primary">
+                Dress Circle
+              </span>
+            </button>
 
             <div className="hidden items-center gap-2 lg:flex">
               <SyncBadge />
@@ -273,7 +306,7 @@ export function AppShell({ children }: AppShellProps) {
         )}
 
         {/* Page Content */}
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 pt-4 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] lg:px-6 lg:py-6">
+        <main className="mx-auto w-full min-w-0 max-w-6xl flex-1 px-4 pt-4 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] lg:px-6 lg:py-6">
           {children}
         </main>
       </div>

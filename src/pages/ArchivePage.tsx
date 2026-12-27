@@ -13,7 +13,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   computeArchiveStats,
@@ -60,6 +60,7 @@ export function ArchivePage() {
   const [venueQuery, setVenueQuery] = useState('');
   const [expandedComplexKeys, setExpandedComplexKeys] = useState<Set<string>>(() => new Set());
   const venuesSectionRef = useRef<HTMLElement | null>(null);
+  const yearlyChartRef = useRef<HTMLDivElement | null>(null);
 
   // 3. 우측 3-D 인사이트 카드 상태
   const [insightTab, setInsightTab] = useState<InsightTab>('themes');
@@ -74,6 +75,15 @@ export function ArchivePage() {
       }),
     [reviews, monthlyYearScope],
   );
+
+  // 연도 막대가 많아 가로 스크롤이 생길 때 최근 연도(우측 끝)가 먼저 보이도록 정렬
+  useEffect(() => {
+    const el = yearlyChartRef.current;
+    if (!el) return;
+    if (el.scrollWidth > el.clientWidth) {
+      el.scrollLeft = el.scrollWidth - el.clientWidth;
+    }
+  }, [stats.yearlyCounts.length]);
 
   // 복합 공연장 트리에서 기본 펼침/접힘 제어 (검색 중이면 자동 모두 펼침)
   const visibleComplexGroups = useMemo(() => {
@@ -246,47 +256,57 @@ export function ArchivePage() {
 
       {/* 연도별 & 월별 추이 */}
       <div className="grid gap-4 lg:grid-cols-2">
-        <section className="rounded-2xl border border-subtle bg-surface p-5 shadow-card">
-          <div className="flex items-center justify-between">
+        <section className="min-w-0 rounded-2xl border border-subtle bg-surface p-5 shadow-card">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-bold text-primary">연도별 관극 추이</h2>
-            <span className="text-[11px] text-muted">막대 클릭 → 연도 필터</span>
+            <span className="text-[11px] text-muted">
+              {stats.yearlyCounts.length > 7
+                ? '좌우 스크롤 · 막대 클릭 → 연도 필터'
+                : '막대 클릭 → 연도 필터'}
+            </span>
           </div>
 
           {stats.yearlyCounts.length === 0 ? (
             <p className="py-10 text-center text-xs text-muted">데이터가 아직 없습니다.</p>
           ) : (
-            <div className="mt-5 flex h-44 items-end gap-3">
-              {stats.yearlyCounts.map((item) => {
-                const heightPct = Math.max(8, Math.round((item.count / maxYearCount) * 100));
-                return (
-                  <button
-                    key={item.year}
-                    type="button"
-                    onClick={() => drillToReviews({ year: item.year })}
-                    className="group flex flex-1 flex-col items-center gap-1.5"
-                    title={`${item.year}년 ${item.count}편 보기`}
-                  >
-                    <span className="text-xs font-bold tabular-nums text-primary">
-                      {item.count}
-                    </span>
-                    <div className="flex h-32 w-full items-end justify-center">
-                      <div
-                        style={{ height: `${heightPct}%` }}
-                        className="w-full max-w-[44px] rounded-t-xl bg-velvet/80 transition-all group-hover:bg-velvet"
-                      />
-                    </div>
-                    <span className="text-[11px] font-semibold tabular-nums text-secondary">
-                      {item.year}
-                    </span>
-                  </button>
-                );
-              })}
+            <div
+              ref={yearlyChartRef}
+              data-testid="yearly-chart-scroll"
+              className="mt-5 overflow-x-auto pb-1.5"
+            >
+              <div className="flex h-44 w-max min-w-full items-end gap-2 sm:gap-2.5">
+                {stats.yearlyCounts.map((item) => {
+                  const heightPct = Math.max(8, Math.round((item.count / maxYearCount) * 100));
+                  return (
+                    <button
+                      key={item.year}
+                      type="button"
+                      onClick={() => drillToReviews({ year: item.year })}
+                      className="group flex min-w-[38px] flex-1 shrink-0 flex-col items-center gap-1.5"
+                      title={`${item.year}년 ${item.count}편 보기`}
+                    >
+                      <span className="text-xs font-bold tabular-nums text-primary">
+                        {item.count}
+                      </span>
+                      <div className="flex h-32 w-full items-end justify-center">
+                        <div
+                          style={{ height: `${heightPct}%` }}
+                          className="w-full max-w-[36px] rounded-t-xl bg-velvet/80 transition-all group-hover:bg-velvet"
+                        />
+                      </div>
+                      <span className="text-[11px] font-semibold tabular-nums text-secondary">
+                        {item.year}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
         </section>
 
-        <section className="rounded-2xl border border-subtle bg-surface p-5 shadow-card">
-          <div className="flex items-center justify-between gap-2">
+        <section className="min-w-0 rounded-2xl border border-subtle bg-surface p-5 shadow-card">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-bold text-primary">월별 관극 분포</h2>
             <select
               aria-label="월별 추이 연도 선택"
@@ -303,7 +323,10 @@ export function ArchivePage() {
             </select>
           </div>
 
-          <div className="mt-5 flex h-44 items-end gap-1.5">
+          <div
+            data-testid="monthly-chart-bars"
+            className="mt-5 flex h-44 items-end gap-1 sm:gap-1.5"
+          >
             {stats.monthlyCounts.map((item, idx) => {
               const monthCode = String(idx + 1).padStart(2, '0');
               const heightPct =
@@ -324,7 +347,7 @@ export function ArchivePage() {
                     item.count > 0 ? `${scopeLabel}${item.month} ${item.count}편 보기` : undefined
                   }
                   aria-label={`${scopeLabel}${item.month} ${item.count}편 보기`}
-                  className="group flex flex-1 flex-col items-center gap-1.5 disabled:cursor-default"
+                  className="group flex min-w-0 flex-1 flex-col items-center gap-1.5 disabled:cursor-default"
                 >
                   <span className="text-[10px] font-bold tabular-nums text-secondary">
                     {item.count > 0 ? item.count : ''}
@@ -339,7 +362,7 @@ export function ArchivePage() {
                       }`}
                     />
                   </div>
-                  <span className="text-[10px] font-medium text-muted">
+                  <span className="text-[10px] font-medium tabular-nums text-muted">
                     {item.month.replace('월', '')}
                   </span>
                 </button>
@@ -354,7 +377,7 @@ export function ArchivePage() {
         {/* 좌측: 방문 공연장 (복합 공연장 트리 vs 세부 홀별 보기 + 더보기) */}
         <section
           ref={venuesSectionRef}
-          className="rounded-2xl border border-subtle bg-surface p-5 shadow-card"
+          className="min-w-0 rounded-2xl border border-subtle bg-surface p-5 shadow-card"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 text-sm font-bold text-primary">
@@ -599,7 +622,7 @@ export function ArchivePage() {
         </section>
 
         {/* 우측: 3-D 자리 절약형 3탭 관극 인사이트 카드 */}
-        <section className="rounded-2xl border border-subtle bg-surface p-5 shadow-card">
+        <section className="min-w-0 rounded-2xl border border-subtle bg-surface p-5 shadow-card">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 text-sm font-bold text-primary">
               <Sparkles className="h-4 w-4 text-spotlight" />
@@ -855,7 +878,7 @@ export function ArchivePage() {
                         : Math.max(12, Math.round((wd.count / maxWeekdayCount) * 100));
                     const isWeekend = wd.dayIndex >= 5;
                     return (
-                      <div key={wd.label} className="flex flex-1 flex-col items-center gap-1">
+                      <div key={wd.label} className="flex min-w-0 flex-1 flex-col items-center gap-1">
                         <span className="text-[11px] font-bold tabular-nums text-primary">
                           {wd.count}
                         </span>
@@ -960,7 +983,7 @@ export function ArchivePage() {
                     });
                   }
                 }}
-                className="flex cursor-pointer flex-col justify-between rounded-2xl border border-subtle bg-canvas/60 p-4 text-left transition-colors hover:border-spotlight/60 focus:outline-none focus:ring-2 focus:ring-spotlight/40"
+                className="flex min-w-0 cursor-pointer flex-col justify-between rounded-2xl border border-subtle bg-canvas/60 p-4 text-left transition-colors hover:border-spotlight/60 focus:outline-none focus:ring-2 focus:ring-spotlight/40"
               >
                 <div>
                   <div className="flex items-start justify-between gap-2">

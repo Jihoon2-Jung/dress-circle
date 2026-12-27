@@ -12,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { HybridSearchBar } from '@/components/reviews/HybridSearchBar';
 import { ReviewCard } from '@/components/reviews/ReviewCard';
@@ -50,6 +50,7 @@ const REVIEW_PAGE_SIZE = 40;
 
 export function ReviewsPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const db = useTheaterStore((s) => s.db);
   const embeddingIndex = useTheaterStore((s) => s.embeddingIndex);
@@ -89,6 +90,20 @@ export function ReviewsPage() {
   useEffect(() => {
     setVisibleCount(REVIEW_PAGE_SIZE);
   }, [searchFilter]);
+
+  const homeRefreshNonce = (location.state as { homeRefreshNonce?: number } | null)
+    ?.homeRefreshNonce;
+  useEffect(() => {
+    if (!homeRefreshNonce) return;
+    setSelectedReviewId(null);
+    setDeleteTarget(null);
+    setFiltersExpanded(false);
+    setDraftBannerExpanded(false);
+    setVisibleCount(REVIEW_PAGE_SIZE);
+    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+      window.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
+    }
+  }, [homeRefreshNonce]);
 
   const urlReviewParam = searchParams.get('review');
   useEffect(() => {
