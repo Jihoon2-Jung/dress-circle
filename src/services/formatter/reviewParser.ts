@@ -72,6 +72,7 @@ const FIELD_LABELS: Record<keyof ComposeDraftPayload, string> = {
   hideHashtagsOnCopy: '해시태그 생략',
   internalThemes: '내부 테마',
   photoFileIds: '사진',
+  ticket: '티켓 정보',
 };
 
 function repairUnescapedInnerQuotes(text: string): string {

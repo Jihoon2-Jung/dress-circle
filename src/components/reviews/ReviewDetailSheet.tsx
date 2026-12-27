@@ -6,7 +6,9 @@ import {
   ImagePlus,
   Loader2,
   Lock,
+  PenSquare,
   Pencil,
+  Ticket,
   Trash2,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -20,6 +22,11 @@ import {
   formatDisplayWatchMeta,
   formatReviewForInstagram,
 } from '@/services/formatter/instagramFormatter';
+import {
+  formatTicketPrice,
+  hasReviewBody,
+  hasTicketData,
+} from '@/types/reviewHelpers';
 import type { TheaterEmbeddingIndex, TheaterReview } from '@/types/schema';
 
 interface ReviewDetailSheetProps {
@@ -32,7 +39,9 @@ interface ReviewDetailSheetProps {
   onEdit: (reviewId: string) => void;
   onRequestDelete: (review: TheaterReview) => void;
   uploadingPhotos?: boolean;
+  uploadingTicketPhotos?: boolean;
   onQuickAddPhotos?: (review: TheaterReview) => Promise<void> | void;
+  onQuickAddTicketPhotos?: (review: TheaterReview) => Promise<void> | void;
   onReorderPhotos?: (review: TheaterReview, nextPhotoFileIds: string[]) => Promise<void> | void;
   onCopied?: (title: string) => void;
   onCopyFailed?: () => void;
@@ -58,7 +67,9 @@ export function ReviewDetailSheet({
   onEdit,
   onRequestDelete,
   uploadingPhotos = false,
+  uploadingTicketPhotos = false,
   onQuickAddPhotos,
+  onQuickAddTicketPhotos,
   onReorderPhotos,
   onCopied,
   onCopyFailed,
@@ -99,6 +110,12 @@ export function ReviewDetailSheet({
 
   if (!review) return null;
 
+  const isReview = hasReviewBody(review);
+  const hasTicket = hasTicketData(review.ticket);
+  const ticket = review.ticket;
+  const ticketPhotos = ticket?.photoFileIds ?? [];
+  const ticketPriceLabel = formatTicketPrice(ticket?.price);
+
   const recBadge = review.recommendationStatus
     ? RECOMMENDATION_BADGE[review.recommendationStatus]
     : null;
@@ -121,6 +138,9 @@ export function ReviewDetailSheet({
   };
 
   const reviewPhotos = review.photoFileIds ?? [];
+  const combinedLightboxPhotos = Array.from(
+    new Set([...(reorderingPhotos ? draftPhotoOrder : reviewPhotos), ...ticketPhotos]),
+  );
   const photoOrderChanged =
     reorderingPhotos &&
     draftPhotoOrder.length === reviewPhotos.length &&
@@ -164,29 +184,42 @@ export function ReviewDetailSheet({
             </button>
 
             <div className="flex shrink-0 items-center gap-2">
-              <button
-                type="button"
-                onClick={() => onEdit(review.id)}
-                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-subtle bg-elevated px-3.5 py-2 text-xs font-bold text-primary hover:bg-canvas"
-              >
-                <Pencil className="h-3.5 w-3.5 shrink-0" />
-                수정
-              </button>
+              {isReview ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onEdit(review.id)}
+                    className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-subtle bg-elevated px-3.5 py-2 text-xs font-bold text-primary hover:bg-canvas"
+                  >
+                    <Pencil className="h-3.5 w-3.5 shrink-0" />
+                    수정
+                  </button>
 
-              <button
-                type="button"
-                onClick={() => void handleCopy()}
-                className={`inline-flex min-w-[92px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-4 py-2 text-xs font-bold text-white transition-colors ${
-                  copied ? 'bg-status-ok' : 'bg-velvet hover:bg-velvet-hover'
-                }`}
-              >
-                {copied ? (
-                  <Check className="h-3.5 w-3.5 shrink-0" />
-                ) : (
-                  <ClipboardCopy className="h-3.5 w-3.5 shrink-0" />
-                )}
-                <span>{copied ? '복사됨' : '복사'}</span>
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopy()}
+                    className={`inline-flex min-w-[92px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-4 py-2 text-xs font-bold text-white transition-colors ${
+                      copied ? 'bg-status-ok' : 'bg-velvet hover:bg-velvet-hover'
+                    }`}
+                  >
+                    {copied ? (
+                      <Check className="h-3.5 w-3.5 shrink-0" />
+                    ) : (
+                      <ClipboardCopy className="h-3.5 w-3.5 shrink-0" />
+                    )}
+                    <span>{copied ? '복사됨' : '복사'}</span>
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onEdit(review.id)}
+                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-velvet px-4 py-2 text-xs font-bold text-white hover:bg-velvet-hover"
+                >
+                  <PenSquare className="h-3.5 w-3.5 shrink-0" />
+                  후기 작성하기
+                </button>
+              )}
             </div>
           </div>
         }
@@ -202,18 +235,27 @@ export function ReviewDetailSheet({
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {rewatchTimeline.map((entry, idx) => {
                   const isCurrent = entry.id === review.id;
+                  const entryHasReview = hasReviewBody(entry);
                   return (
                     <button
                       key={entry.id}
                       type="button"
                       onClick={() => onSelectReview(entry.id)}
-                      className={`rounded-xl px-2.5 py-1 text-xs font-semibold tabular-nums transition-colors ${
+                      className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1 text-xs font-semibold tabular-nums transition-colors ${
                         isCurrent
                           ? 'bg-velvet text-white'
                           : 'border border-subtle bg-surface text-primary hover:border-velvet/40'
                       }`}
                     >
-                      {idx + 1}회차 · {entry.watchedDate}
+                      <span>
+                        {idx + 1}회차 · {entry.watchedDate}
+                      </span>
+                      {!entryHasReview && (
+                        <Ticket
+                          className={`h-3 w-3 ${isCurrent ? 'text-white/90' : 'text-spotlight'}`}
+                          aria-label="티켓 기록"
+                        />
+                      )}
                     </button>
                   );
                 })}
@@ -229,7 +271,123 @@ export function ReviewDetailSheet({
             </div>
           )}
 
-          {/* 사진 갤러리 또는 사진 업로드 유도 */}
+          {/* 전체 후기 공통: 실물 티켓 섹션 */}
+          {hasTicket && ticket ? (
+            <section className="space-y-3 rounded-2xl border border-spotlight/30 bg-spotlight/5 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="inline-flex items-center gap-1.5 text-xs font-bold text-primary">
+                  <Ticket className="h-4 w-4 text-spotlight" />
+                  등록된 티켓
+                </h3>
+                {onQuickAddTicketPhotos && ticketPhotos.length < 5 && (
+                  <button
+                    type="button"
+                    disabled={uploadingTicketPhotos}
+                    onClick={() => void onQuickAddTicketPhotos(review)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-spotlight/35 bg-surface px-2.5 py-1 text-[11px] font-bold text-spotlight transition-colors hover:bg-spotlight/15 disabled:opacity-50"
+                  >
+                    {uploadingTicketPhotos ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <ImagePlus className="h-3 w-3" />
+                    )}
+                    {uploadingTicketPhotos ? '업로드 중...' : '티켓 사진 추가'}
+                  </button>
+                )}
+              </div>
+
+              {ticketPhotos.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {ticketPhotos.map((fid, idx) => (
+                    <ReviewPhotoThumb
+                      key={fid}
+                      fileId={fid}
+                      alt={`${review.title} 티켓 사진 ${idx + 1}`}
+                      sizeClass="h-20 w-20"
+                      badge={idx === 0 ? '티켓' : undefined}
+                      badgeTone="neutral"
+                      onClick={() => setLightboxFileId(fid)}
+                    />
+                  ))}
+                </div>
+              )}
+
+              {(ticket.seat ||
+                ticket.seatGrade ||
+                ticketPriceLabel ||
+                ticket.discountType ||
+                ticket.bookingChannel ||
+                ticket.production ||
+                (ticket.cast && ticket.cast.length > 0)) && (
+                <dl className="grid gap-x-4 gap-y-1.5 text-xs sm:grid-cols-2">
+                  {(ticket.seatGrade || ticket.seat) && (
+                    <div className="flex gap-1.5">
+                      <dt className="shrink-0 font-semibold text-muted">좌석</dt>
+                      <dd className="min-w-0 font-medium text-primary">
+                        {[ticket.seatGrade, ticket.seat].filter(Boolean).join(' · ')}
+                      </dd>
+                    </div>
+                  )}
+                  {ticketPriceLabel && (
+                    <div className="flex gap-1.5">
+                      <dt className="shrink-0 font-semibold text-muted">결제 금액</dt>
+                      <dd className="min-w-0 font-medium tabular-nums text-primary">
+                        {ticketPriceLabel}
+                      </dd>
+                    </div>
+                  )}
+                  {ticket.discountType && (
+                    <div className="flex gap-1.5">
+                      <dt className="shrink-0 font-semibold text-muted">권종·할인</dt>
+                      <dd className="min-w-0 text-primary">{ticket.discountType}</dd>
+                    </div>
+                  )}
+                  {ticket.bookingChannel && (
+                    <div className="flex gap-1.5">
+                      <dt className="shrink-0 font-semibold text-muted">예매처</dt>
+                      <dd className="min-w-0 text-primary">{ticket.bookingChannel}</dd>
+                    </div>
+                  )}
+                  {ticket.production && (
+                    <div className="flex gap-1.5">
+                      <dt className="shrink-0 font-semibold text-muted">극단·제작</dt>
+                      <dd className="min-w-0 text-primary">{ticket.production}</dd>
+                    </div>
+                  )}
+                  {ticket.cast && ticket.cast.length > 0 && (
+                    <div className="flex gap-1.5 sm:col-span-2">
+                      <dt className="shrink-0 font-semibold text-muted">출연</dt>
+                      <dd className="min-w-0 text-primary">{ticket.cast.join(', ')}</dd>
+                    </div>
+                  )}
+                </dl>
+              )}
+            </section>
+          ) : (
+            onQuickAddTicketPhotos && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-subtle bg-elevated/40 px-3.5 py-2.5">
+                <div className="flex items-center gap-2 text-xs text-secondary">
+                  <Ticket className="h-4 w-4 shrink-0 text-muted" />
+                  <span>등록된 실물 티켓이 없습니다</span>
+                </div>
+                <button
+                  type="button"
+                  disabled={uploadingTicketPhotos}
+                  onClick={() => void onQuickAddTicketPhotos(review)}
+                  className="inline-flex items-center gap-1 rounded-xl border border-subtle bg-surface px-3 py-1.5 text-[11px] font-bold text-primary transition-colors hover:border-spotlight/50 hover:text-spotlight disabled:opacity-50"
+                >
+                  {uploadingTicketPhotos ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <ImagePlus className="h-3.5 w-3.5" />
+                  )}
+                  {uploadingTicketPhotos ? '업로드 중...' : '티켓 사진 등록'}
+                </button>
+              </div>
+            )
+          )}
+
+          {/* 일반 관극 사진 갤러리 또는 사진 업로드 유도 */}
           {reviewPhotos.length > 0 ? (
             <div className="space-y-2.5">
               {reviewPhotos.length >= 2 && onReorderPhotos && (
@@ -317,7 +475,7 @@ export function ReviewDetailSheet({
                 </div>
               )}
             </div>
-          ) : (
+          ) : ticketPhotos.length === 0 ? (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-status-warn/50 bg-status-warn/5 px-4 py-3.5">
               <div className="flex items-start gap-2.5">
                 <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-status-warn/15 text-status-warn">
@@ -348,6 +506,46 @@ export function ReviewDetailSheet({
                 </button>
               )}
             </div>
+          ) : (
+            onQuickAddPhotos && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  disabled={uploadingPhotos}
+                  onClick={() => void onQuickAddPhotos(review)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-subtle bg-elevated/60 px-3 py-1.5 text-[11px] font-semibold text-secondary transition-colors hover:border-velvet/40 hover:text-velvet disabled:opacity-50"
+                >
+                  {uploadingPhotos ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <ImagePlus className="h-3.5 w-3.5" />
+                  )}
+                  {uploadingPhotos ? '업로드 중...' : '커튼콜·극장 사진 추가'}
+                </button>
+              </div>
+            )
+          )}
+
+          {/* 후기 본문 없는 티켓 기록 안내 박스 */}
+          {!isReview && (
+            <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-subtle bg-elevated/40 px-4 py-4">
+              <div className="space-y-0.5">
+                <p className="text-xs font-bold text-primary">
+                  티켓으로 등록된 관람 기록입니다
+                </p>
+                <p className="text-[11px] text-secondary">
+                  아직 작성된 관극 후기가 없습니다. 기억나는 한줄평이나 감상을 나중에 자유롭게 덧붙일 수 있어요.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onEdit(review.id)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-velvet/40 bg-velvet/10 px-3.5 py-2 text-xs font-bold text-velvet transition-colors hover:bg-velvet hover:text-white"
+              >
+                <PenSquare className="h-3.5 w-3.5" />
+                후기 작성하기
+              </button>
+            </section>
           )}
 
           {/* 5. 한줄평 */}
@@ -358,46 +556,50 @@ export function ReviewDetailSheet({
           )}
 
           {/* 6. 핵심 비평 3축 */}
-          <div className="space-y-3.5">
-            {review.critique.directionAndScript && (
-              <section className="rounded-2xl border border-subtle bg-canvas/70 p-4">
-                <h3 className="text-xs font-bold uppercase tracking-wide text-velvet">
-                  연출 · 희곡 · 연극 전반
-                </h3>
-                <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-primary">
-                  {review.critique.directionAndScript}
-                </p>
-              </section>
-            )}
+          {(review.critique.directionAndScript ||
+            review.critique.acting ||
+            review.critique.stagecraft) && (
+            <div className="space-y-3.5">
+              {review.critique.directionAndScript && (
+                <section className="rounded-2xl border border-subtle bg-canvas/70 p-4">
+                  <h3 className="text-xs font-bold uppercase tracking-wide text-velvet">
+                    연출 · 희곡 · 연극 전반
+                  </h3>
+                  <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-primary">
+                    {review.critique.directionAndScript}
+                  </p>
+                </section>
+              )}
 
-            {review.critique.acting && (
-              <section className="rounded-2xl border border-subtle bg-canvas/70 p-4">
-                <h3 className="text-xs font-bold uppercase tracking-wide text-velvet">
-                  배우 · 연기
-                </h3>
-                <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-primary">
-                  {review.critique.acting}
-                </p>
-              </section>
-            )}
+              {review.critique.acting && (
+                <section className="rounded-2xl border border-subtle bg-canvas/70 p-4">
+                  <h3 className="text-xs font-bold uppercase tracking-wide text-velvet">
+                    배우 · 연기
+                  </h3>
+                  <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-primary">
+                    {review.critique.acting}
+                  </p>
+                </section>
+              )}
 
-            {review.critique.stagecraft && (
-              <section className="rounded-2xl border border-subtle bg-canvas/70 p-4">
-                <h3 className="text-xs font-bold uppercase tracking-wide text-velvet">
-                  무대 · 조명 · 분장 · 소품 · 음향
-                </h3>
-                <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-primary">
-                  {review.critique.stagecraft}
-                </p>
-              </section>
-            )}
-          </div>
+              {review.critique.stagecraft && (
+                <section className="rounded-2xl border border-subtle bg-canvas/70 p-4">
+                  <h3 className="text-xs font-bold uppercase tracking-wide text-velvet">
+                    무대 · 조명 · 분장 · 소품 · 음향
+                  </h3>
+                  <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-primary">
+                    {review.critique.stagecraft}
+                  </p>
+                </section>
+              )}
+            </div>
+          )}
 
           {/* 7. 추천 여부 (부록보다 먼저 표시) */}
           {(review.recommendation || recBadge) && (
             <section className="rounded-2xl border border-subtle bg-surface p-4">
               <div className="flex items-center gap-2">
-                <h3 className="text-xs font-bold text-primary">추천 여부 & 대상</h3>
+                <h3 className="text-xs font-bold text-primary">추천 여부 &amp; 대상</h3>
                 {recBadge && (
                   <span
                     className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${recBadge.className}`}
@@ -472,26 +674,23 @@ export function ReviewDetailSheet({
             </section>
           )}
 
-          {/* 결이 비슷한 과거 관극 후기 Top 3 */}
-          <SimilarReviewsPanel
-            targetReview={review}
-            allReviews={allReviews}
-            embeddingIndex={embeddingIndex}
-            onSelectReview={onSelectReview}
-          />
+          {/* 결이 비슷한 과거 관극 후기 Top 3 (본문이 있는 후기일 때만 의미 있는 결 추천 표시) */}
+          {isReview && (
+            <SimilarReviewsPanel
+              targetReview={review}
+              allReviews={allReviews}
+              embeddingIndex={embeddingIndex}
+              onSelectReview={onSelectReview}
+            />
+          )}
         </div>
       </BottomSheet>
 
       <PhotoLightbox
         fileId={lightboxFileId}
-        fileIds={reorderingPhotos ? draftPhotoOrder : reviewPhotos}
+        fileIds={combinedLightboxPhotos}
         initialIndex={
-          lightboxFileId
-            ? Math.max(
-                0,
-                (reorderingPhotos ? draftPhotoOrder : reviewPhotos).indexOf(lightboxFileId),
-              )
-            : 0
+          lightboxFileId ? Math.max(0, combinedLightboxPhotos.indexOf(lightboxFileId)) : 0
         }
         alt={`${review.title} 관극 사진`}
         onClose={() => setLightboxFileId(null)}

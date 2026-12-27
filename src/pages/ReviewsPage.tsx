@@ -8,6 +8,7 @@ import {
   PenSquare,
   RotateCcw,
   SlidersHorizontal,
+  Ticket,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -39,8 +40,10 @@ import {
 import {
   useTheaterStore,
   type RecommendationFilter,
+  type RecordTypeFilter,
   type ReviewSortOrder,
 } from '@/store/useTheaterStore';
+import { getAllReviewPhotoFileIds, hasReviewBody } from '@/types/reviewHelpers';
 import type { TheaterReview } from '@/types/schema';
 
 const REVIEW_PAGE_SIZE = 40;
@@ -56,6 +59,7 @@ export function ReviewsPage() {
   const resetSearchFilter = useTheaterStore((s) => s.resetSearchFilter);
   const deleteReview = useTheaterStore((s) => s.deleteReview);
   const attachPhotosToReview = useTheaterStore((s) => s.attachPhotosToReview);
+  const attachTicketPhotosToReview = useTheaterStore((s) => s.attachTicketPhotosToReview);
   const reorderReviewPhotos = useTheaterStore((s) => s.reorderReviewPhotos);
   const showToast = useTheaterStore((s) => s.showToast);
 
@@ -77,6 +81,9 @@ export function ReviewsPage() {
   const [draftBannerExpanded, setDraftBannerExpanded] = useState(false);
   const [photoNoticeDismissed, setPhotoNoticeDismissed] = useState(false);
   const [uploadingPhotoReviewId, setUploadingPhotoReviewId] = useState<string | null>(null);
+  const [uploadingTicketPhotoReviewId, setUploadingTicketPhotoReviewId] = useState<string | null>(
+    null,
+  );
   const [visibleCount, setVisibleCount] = useState(REVIEW_PAGE_SIZE);
 
   useEffect(() => {
@@ -175,8 +182,20 @@ export function ReviewsPage() {
 
   const rewatchMap = useMemo(() => buildRewatchIndex(reviews), [reviews]);
 
+  const recordCounts = useMemo(() => {
+    let withReview = 0;
+    for (const r of reviews) {
+      if (hasReviewBody(r)) withReview += 1;
+    }
+    return {
+      total: reviews.length,
+      withReview,
+      ticketOnly: reviews.length - withReview,
+    };
+  }, [reviews]);
+
   const missingPhotoCount = useMemo(
-    () => reviews.filter((r) => !r.photoFileIds || r.photoFileIds.length === 0).length,
+    () => reviews.filter((r) => getAllReviewPhotoFileIds(r).length === 0).length,
     [reviews],
   );
 
@@ -212,12 +231,19 @@ export function ReviewsPage() {
     searchFilter.entity !== 'all' ||
     searchFilter.theme !== 'all' ||
     searchFilter.recommendation !== 'all' ||
+    searchFilter.recordType !== 'all' ||
     searchFilter.rewatchOnly ||
     searchFilter.missingPhotosOnly ||
     Boolean(searchFilter.titleGroupKey);
 
   const filteredMatches = useMemo((): HybridSearchMatch[] => {
     const preFiltered = reviews.filter((r) => {
+      if (searchFilter.recordType === 'with_review' && !hasReviewBody(r)) {
+        return false;
+      }
+      if (searchFilter.recordType === 'ticket_only' && hasReviewBody(r)) {
+        return false;
+      }
       if (
         searchFilter.titleGroupKey &&
         normalizePlayTitleKey(r.title) !== searchFilter.titleGroupKey
@@ -264,7 +290,7 @@ export function ReviewsPage() {
         const info = rewatchMap.get(r.id);
         if (!info || info.totalCount < 2) return false;
       }
-      if (searchFilter.missingPhotosOnly && r.photoFileIds && r.photoFileIds.length > 0) {
+      if (searchFilter.missingPhotosOnly && getAllReviewPhotoFileIds(r).length > 0) {
         return false;
       }
       return true;
@@ -316,7 +342,7 @@ export function ReviewsPage() {
       if (selectedReviewId === deleteTarget.id) {
         setSelectedReviewId(null);
       }
-      showToast(`‘${deleteTarget.title}’ 후기를 삭제했습니다.`, 'info');
+      showToast(`‘${deleteTarget.title}’ 기록을 삭제했습니다.`, 'info');
       setDeleteTarget(null);
     } finally {
       setDeleting(false);
@@ -343,6 +369,29 @@ export function ReviewsPage() {
       );
     } finally {
       setUploadingPhotoReviewId(null);
+    }
+  };
+
+  const handleQuickAddTicketPhotos = async (review: TheaterReview) => {
+    if (uploadingTicketPhotoReviewId) return;
+    const files = await pickImageFilesFromBrowser(true);
+    if (files.length === 0) return;
+
+    setUploadingTicketPhotoReviewId(review.id);
+    try {
+      const res = await attachTicketPhotosToReview(review.id, files);
+      const failNote = res.failedCount > 0 ? ` (${res.failedCount}장 실패)` : '';
+      showToast(
+        `‘${review.title}’에 티켓 사진 ${res.addedCount}장을 등록했습니다.${failNote}`,
+        res.failedCount > 0 ? 'warn' : 'ok',
+      );
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : '티켓 사진 업로드 중 오류가 발생했습니다.',
+        'danger',
+      );
+    } finally {
+      setUploadingTicketPhotoReviewId(null);
     }
   };
 
@@ -432,8 +481,44 @@ export function ReviewsPage() {
           </div>
         </div>
 
+        {/* 기록 유형 3분할 칩 (티켓 기록이 1편 이상 있거나 필터 활성 시 노출 — 상단 경고 노티 없음) */}
+        {(recordCounts.ticketOnly > 0 || searchFilter.recordType !== 'all') && (
+          <div
+            role="group"
+            aria-label="기록 유형 필터"
+            className="inline-flex flex-wrap items-center gap-1 rounded-2xl border border-subtle bg-surface p-1 shadow-card"
+          >
+            {(
+              [
+                ['all', `전체 ${recordCounts.total}`],
+                ['with_review', `후기만 ${recordCounts.withReview}`],
+                ['ticket_only', `티켓 기록 ${recordCounts.ticketOnly}`],
+              ] as Array<[RecordTypeFilter, string]>
+            ).map(([val, label]) => {
+              const active = searchFilter.recordType === val;
+              return (
+                <button
+                  key={val}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setSearchFilter({ recordType: val })}
+                  className={`inline-flex items-center gap-1 rounded-xl px-3 py-1 text-xs font-bold tabular-nums transition-colors ${
+                    active
+                      ? 'bg-velvet text-white'
+                      : 'text-secondary hover:bg-elevated hover:text-primary'
+                  }`}
+                >
+                  {val === 'ticket_only' && <Ticket className="h-3 w-3" />}
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         {/* 활성 필터 요약 칩 (패널이 접혀 있어도 적용 중인 필터를 한눈에 확인·해제) */}
-        {(searchFilter.month !== 'all' ||
+        {(searchFilter.recordType !== 'all' ||
+          searchFilter.month !== 'all' ||
           searchFilter.titleGroupKey ||
           searchFilter.venue !== 'all' ||
           searchFilter.entity !== 'all' ||
@@ -443,6 +528,19 @@ export function ReviewsPage() {
           searchFilter.missingPhotosOnly ||
           searchFilter.sortBy !== 'date_desc') && (
           <div className="flex flex-wrap items-center gap-1.5">
+            {searchFilter.recordType !== 'all' && (
+              <button
+                type="button"
+                onClick={() => setSearchFilter({ recordType: 'all' })}
+                className="inline-flex items-center gap-1 rounded-full border border-spotlight/40 bg-spotlight/15 px-3 py-1 text-xs font-bold text-spotlight hover:bg-spotlight/25"
+              >
+                <Ticket className="h-3.5 w-3.5" />
+                <span>
+                  유형: {searchFilter.recordType === 'with_review' ? '후기만' : '티켓 기록만'}
+                </span>
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
             {searchFilter.month !== 'all' && (
               <button
                 type="button"
@@ -559,6 +657,17 @@ export function ReviewsPage() {
         {/* 상세 필터 바 (사용자가 '필터 · 정렬' 토글로 직접 열기/접기) */}
         {filtersExpanded && (
           <div className="grid gap-2.5 rounded-2xl border border-subtle bg-surface p-3.5 shadow-card sm:grid-cols-2 lg:grid-cols-3">
+            <select
+              aria-label="기록 유형 필터 선택"
+              value={searchFilter.recordType}
+              onChange={(e) => setSearchFilter({ recordType: e.target.value as RecordTypeFilter })}
+              className="rounded-xl border border-subtle bg-elevated/60 px-3 py-2 text-base font-medium text-primary focus:border-velvet focus:outline-none sm:text-xs"
+            >
+              <option value="all">모든 기록 유형</option>
+              <option value="with_review">후기 작성본만</option>
+              <option value="ticket_only">티켓 기록(후기 없음)만</option>
+            </select>
+
             <select
               aria-label="공연장 필터"
               value={searchFilter.venue}
@@ -844,6 +953,7 @@ export function ReviewsPage() {
               snippet={match.snippet}
               uploadingPhotos={uploadingPhotoReviewId === match.review.id}
               onOpenDetail={(id) => setSelectedReviewId(id)}
+              onWriteReview={(id) => navigate(`/compose?edit=${encodeURIComponent(id)}`)}
               onQuickAddPhotos={handleQuickAddPhotos}
               onCopied={(title) =>
                 showToast(`‘${title}’ 후기를 클립보드에 복사했습니다.`, 'ok')
@@ -884,7 +994,11 @@ export function ReviewsPage() {
         uploadingPhotos={
           selectedReview ? uploadingPhotoReviewId === selectedReview.id : false
         }
+        uploadingTicketPhotos={
+          selectedReview ? uploadingTicketPhotoReviewId === selectedReview.id : false
+        }
         onQuickAddPhotos={handleQuickAddPhotos}
+        onQuickAddTicketPhotos={handleQuickAddTicketPhotos}
         onReorderPhotos={handleReorderPhotos}
         onCopied={(title) =>
           showToast(`‘${title}’ 후기를 클립보드에 복사했습니다.`, 'ok')

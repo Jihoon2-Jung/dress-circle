@@ -40,6 +40,7 @@ import {
 import { compactText } from '@/services/search/hybridSearch';
 import type { BackupSnapshot } from '@/services/storage/types';
 import { useTheaterStore } from '@/store/useTheaterStore';
+import { getAllReviewPhotoFileIds } from '@/types/reviewHelpers';
 import { parseTheaterDatabase } from '@/types/validation';
 
 export function SettingsPage() {
@@ -207,7 +208,7 @@ export function SettingsPage() {
     }
   };
 
-  // 중복 날짜+작품, 사진 미첨부 및 사진 번들 대기 수 계산
+  // 중복 날짜+작품, 사진 미첨부 및 사진 번들 대기 수 계산 (일반 사진 + 티켓 사진 합산)
   const integrityReport = useMemo(() => {
     const groups = new Map<string, typeof reviews>();
     let pendingBundlePhotos = 0;
@@ -218,10 +219,11 @@ export function SettingsPage() {
       list.push(r);
       groups.set(key, list);
 
-      if (!r.photoFileIds || r.photoFileIds.length === 0) {
+      const allPhotos = getAllReviewPhotoFileIds(r);
+      if (allPhotos.length === 0) {
         missingPhotoCount += 1;
       } else {
-        for (const fid of r.photoFileIds) {
+        for (const fid of allPhotos) {
           if (fid.startsWith('bundle:')) pendingBundlePhotos += 1;
         }
       }
@@ -264,10 +266,14 @@ export function SettingsPage() {
     setImporting(true);
     try {
       const res = await importDatabase(pendingImportPayload.raw, importMode);
+      const mergeSummary =
+        res.patchedCount && res.patchedCount > 0
+          ? `신규 ${res.addedCount}건 추가 · 기존 후기 ${res.patchedCount}건에 티켓 연결 완료 (총 ${res.totalCount}건)`
+          : `신규 ${res.addedCount}건을 병합했습니다. (총 ${res.totalCount}건)`;
       showToast(
         importMode === 'replace'
           ? `총 ${res.totalCount}건으로 전체 덮어쓰기를 완료했습니다.`
-          : `신규 ${res.addedCount}건을 병합했습니다. (총 ${res.totalCount}건)`,
+          : mergeSummary,
         'ok',
       );
       setPendingImportPayload(null);
@@ -652,7 +658,7 @@ export function SettingsPage() {
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-2.5 rounded-xl border border-subtle bg-canvas/60 p-4">
             <h3 className="text-xs font-bold text-primary">theater_db.json 가져오기</h3>
-            <div className="flex gap-2 text-xs">
+            <div className="flex flex-wrap gap-2 text-xs">
               <label className="flex cursor-pointer items-center gap-1.5">
                 <input
                   type="radio"
@@ -661,7 +667,7 @@ export function SettingsPage() {
                   onChange={() => setImportMode('merge')}
                   className="accent-velvet"
                 />
-                <span>신규 병합 (중복 제외)</span>
+                <span>신규 병합 (중복 제외 · 기존 후기 티켓 자동 연결)</span>
               </label>
               <label className="flex cursor-pointer items-center gap-1.5">
                 <input
@@ -716,30 +722,32 @@ export function SettingsPage() {
           </div>
         </div>
 
-        {/* M5 인스타 사진 번들 일괄 업로드 */}
+        {/* M5 인스타 · 티켓 사진 번들 일괄 업로드 */}
         <div className="space-y-2.5 rounded-xl border border-subtle bg-elevated/50 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="flex items-center gap-1.5 text-xs font-bold text-primary">
                 <FolderUp className="h-4 w-4 text-spotlight" />
-                인스타 이관 사진 번들 일괄 업로드 (1024px WebP)
+                사진 번들 일괄 업로드 (인스타 · 티켓 1024px WebP)
               </h3>
               <p className="mt-0.5 text-[11px] text-secondary">
                 이관 스크립트(
                 <code className="rounded bg-surface px-1 py-0.5 font-mono text-[10px]">
                   instagram_theater_importer.py
+                </code>{' '}
+                ·{' '}
+                <code className="rounded bg-surface px-1 py-0.5 font-mono text-[10px]">
+                  ticket_importer.py
                 </code>
                 )로 생성한{' '}
                 <code className="rounded bg-surface px-1 py-0.5 font-mono text-[10px]">
                   photo_bundle/
                 </code>{' '}
-                안의{' '}
-                <code className="rounded bg-surface px-1 py-0.5 font-mono text-[10px]">.webp</code>{' '}
                 파일들을 한 번에 선택하면 Google Drive{' '}
                 <code className="rounded bg-surface px-1 py-0.5 font-mono text-[10px]">
                   photos/
                 </code>
-                에 업로드하고 각 후기에 자동 연결합니다.
+                에 24장 단위로 체크포인트 저장하며 각 후기·티켓에 자동 연결합니다.
               </p>
             </div>
 

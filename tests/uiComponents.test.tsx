@@ -660,7 +660,7 @@ describe('UI 컴포넌트 통합 테스트 (ComposePage & ReviewsPage)', () => {
 
     const savedDraftId = useTheaterStore.getState().db!.drafts![0].id;
     expect(screen.getByLabelText('임시저장함')).toBeInTheDocument();
-    expect(screen.getByText('임시저장 이어쓰기')).toBeInTheDocument();
+    expect(await screen.findByText('임시저장 이어쓰기')).toBeInTheDocument();
     unmount();
 
     // ReviewsPage에서 '작성 중인 임시저장 후기 1편' 배너와 '이어서 작성하기' 버튼 노출 확인

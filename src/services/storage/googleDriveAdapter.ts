@@ -30,7 +30,24 @@ interface DriveFileItem {
   size?: string;
 }
 
+const MAX_TRANSIENT_RETRIES = 3;
+const DEFAULT_RETRY_BASE_DELAY_MS = 500;
+
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function parseRetryAfterMs(headerVal: string | null): number | null {
+  if (!headerVal) return null;
+  const seconds = Number(headerVal.trim());
+  if (Number.isFinite(seconds) && seconds > 0) {
+    return Math.min(10_000, Math.round(seconds * 1000));
+  }
+  return null;
+}
+
 export class GoogleDriveAdapter implements StorageAdapter {
+  private readonly retryBaseDelayMs: number;
   private workspaceIds: {
     rootFolderId: string;
     backupFolderId: string;
@@ -42,11 +59,16 @@ export class GoogleDriveAdapter implements StorageAdapter {
     photoFolderId: string;
   }> | null = null;
 
+  constructor(options?: { retryBaseDelayMs?: number }) {
+    this.retryBaseDelayMs = options?.retryBaseDelayMs ?? DEFAULT_RETRY_BASE_DELAY_MS;
+  }
+
   private async fetchDrive(
     url: string,
     init: RequestInit = {},
     retried = false,
     options?: { allowNotFound?: boolean },
+    transientAttempt = 0,
   ): Promise<Response> {
     const token = await ensureAccessToken();
     const headers = new Headers(init.headers);
@@ -55,7 +77,7 @@ export class GoogleDriveAdapter implements StorageAdapter {
     if (response.status === 401) {
       if (isNativeAuth() && !retried) {
         await ensureAccessToken({ forceRefresh: true });
-        return this.fetchDrive(url, init, true, options);
+        return this.fetchDrive(url, init, true, options, transientAttempt);
       }
       invalidateAuthToken();
       throw new AuthRequiredError('구글 인증이 만료되었습니다. 1클릭 재인증을 진행해 주세요.');
@@ -65,6 +87,23 @@ export class GoogleDriveAdapter implements StorageAdapter {
     }
     if (!response.ok) {
       const detail = await response.text().catch(() => '');
+      const isTransientStatus =
+        response.status === 429 ||
+        response.status === 500 ||
+        response.status === 502 ||
+        response.status === 503 ||
+        response.status === 504 ||
+        (response.status === 403 && /rateLimitExceeded|userRateLimitExceeded/i.test(detail));
+
+      if (isTransientStatus && transientAttempt < MAX_TRANSIENT_RETRIES) {
+        const retryAfterMs = parseRetryAfterMs(response.headers?.get?.('Retry-After') ?? null);
+        const delayMs = retryAfterMs ?? this.retryBaseDelayMs * 2 ** transientAttempt;
+        if (delayMs > 0) {
+          await sleepMs(delayMs);
+        }
+        return this.fetchDrive(url, init, retried, options, transientAttempt + 1);
+      }
+
       throw new Error(`Google Drive API 오류 (${response.status}): ${detail || response.statusText}`);
     }
     return response;

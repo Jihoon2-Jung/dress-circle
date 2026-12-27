@@ -43,6 +43,17 @@ export interface CachedPhotoRecord {
   cachedAt: string;
 }
 
+export interface ComposeTicketDraftPayload {
+  photoFileIds: string[];
+  seat: string;
+  seatGrade: string;
+  price: string;
+  discountType: string;
+  bookingChannel: string;
+  cast: string[];
+  production: string;
+}
+
 export interface ComposeDraftPayload {
   title: string;
   watchedDate: string;
@@ -62,6 +73,7 @@ export interface ComposeDraftPayload {
   hideHashtagsOnCopy: boolean;
   internalThemes: string[];
   photoFileIds: string[];
+  ticket?: ComposeTicketDraftPayload;
 }
 
 export interface ComposeDraftRecord {

@@ -119,11 +119,84 @@ export const recommendationStatusSchema = z.enum([
 
 export const theaterReviewSourceMetaSchema = z
   .object({
-    importedFrom: z.literal('instagram').optional(),
+    importedFrom: z.enum(['instagram', 'ticket']).optional(),
     postKey: z.string().max(200).optional(),
     originalCaptionHash: z.string().max(128).optional(),
   })
   .optional();
+
+const optionalNullableShortString = (maxLen: number) =>
+  z
+    .string()
+    .transform((v) => normalizeMultilineText(v).trim())
+    .refine((v) => v.length <= maxLen, `최대 ${maxLen}자까지 입력할 수 있습니다.`)
+    .nullable()
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : undefined));
+
+const ticketCastItemSchema = z
+  .string()
+  .transform((v) => normalizeMultilineText(v).trim())
+  .refine((v) => v.length <= 80, '출연진 이름은 80자 이하로 입력해 주세요.');
+
+const baseTicketRecordObjectSchema = z.object({
+  photoFileIds: z
+    .array(z.string().trim().min(1).max(300))
+    .max(5, '티켓 사진은 최대 5장까지 첨부할 수 있습니다.')
+    .optional()
+    .transform((items) => {
+      const cleaned = items ? dedupeNonEmpty(items) : [];
+      return cleaned.length > 0 ? cleaned : undefined;
+    }),
+  seat: optionalNullableShortString(120),
+  seatGrade: optionalNullableShortString(60),
+  price: z
+    .number()
+    .int('티켓 금액은 정수(원)로 입력해 주세요.')
+    .min(0, '티켓 금액은 0원 이상이어야 합니다.')
+    .max(10_000_000, '티켓 금액은 1,000만원 이하로 입력해 주세요.')
+    .nullable()
+    .optional()
+    .transform((v) => (v === null || v === undefined ? undefined : v)),
+  discountType: optionalNullableShortString(100),
+  bookingChannel: optionalNullableShortString(80),
+  cast: z
+    .array(ticketCastItemSchema)
+    .max(40, '출연진은 최대 40명까지 입력할 수 있습니다.')
+    .optional()
+    .transform((items) => {
+      const cleaned = items ? dedupeNonEmpty(items) : [];
+      return cleaned.length > 0 ? cleaned : undefined;
+    }),
+  production: optionalNullableShortString(120),
+});
+
+export const ticketRecordSchema = z
+  .unknown()
+  .superRefine((raw, ctx) => {
+    const forbidden = hasForbiddenRatingField(raw);
+    if (forbidden) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [forbidden],
+        message: `별점·점수 필드('${forbidden}')는 Dress Circle 도메인 정책상 허용되지 않습니다.`,
+      });
+    }
+  })
+  .pipe(baseTicketRecordObjectSchema)
+  .transform((ticket) => {
+    const hasAny = Boolean(
+      (ticket.photoFileIds && ticket.photoFileIds.length > 0) ||
+        ticket.seat ||
+        ticket.seatGrade ||
+        ticket.price !== undefined ||
+        ticket.discountType ||
+        ticket.bookingChannel ||
+        (ticket.cast && ticket.cast.length > 0) ||
+        ticket.production,
+    );
+    return hasAny ? ticket : undefined;
+  });
 
 const baseTheaterReviewObjectSchema = z.object({
   id: z.string().trim().min(1, '후기 ID는 필수입니다.').max(100),
@@ -174,6 +247,10 @@ const baseTheaterReviewObjectSchema = z.object({
     .array(z.string().trim().min(1).max(300))
     .max(20, '사진은 최대 20장까지 첨부할 수 있습니다.')
     .optional(),
+  ticket: ticketRecordSchema
+    .nullable()
+    .optional()
+    .transform((v) => v ?? undefined),
   sourceMeta: theaterReviewSourceMetaSchema,
   createdAt: isoDateStringSchema,
   updatedAt: isoDateStringSchema,
@@ -269,6 +346,10 @@ const baseTheaterDraftObjectSchema = z.object({
     .array(z.string().trim().min(1).max(300))
     .max(20, '사진은 최대 20장까지 첨부할 수 있습니다.')
     .optional(),
+  ticket: ticketRecordSchema
+    .nullable()
+    .optional()
+    .transform((v) => v ?? undefined),
   createdAt: isoDateStringSchema,
   updatedAt: isoDateStringSchema,
 });

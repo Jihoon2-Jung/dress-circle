@@ -80,6 +80,15 @@ export async function registerUploadedPhotoBlob(fileId: string, blob: Blob): Pro
   return setMemoryObjectUrl(fileId, blob);
 }
 
+/**
+ * 대량 사진 번들 업로드 시 수백 장의 Object URL을 메모리에 한꺼번에 잡지 않고
+ * IndexedDB 캐시에만 적재한다 (실제 카드/상세 노출 시 lazy 로드).
+ */
+export async function cacheUploadedPhotoBlobOnly(fileId: string, blob: Blob): Promise<void> {
+  fileVersions.set(fileId, (fileVersions.get(fileId) ?? 0) + 1);
+  await putCachedPhoto(fileId, blob);
+}
+
 export async function evictPhotoFromCache(fileId: string): Promise<void> {
   fileVersions.set(fileId, (fileVersions.get(fileId) ?? 0) + 1);
   const existing = memoryObjectUrls.get(fileId);

@@ -36,12 +36,20 @@ venv/
 workers/**/.wrangler/
 workers/**/.dev.vars
 
-# CRITICAL: Personal Theater Reviews, Instagram Export & Secrets (Public Repo Guardrail)
+# CRITICAL: Personal Theater Reviews, Instagram/Ticket Export & Secrets (Public Repo Guardrail)
 theater_db*.json
 theater_embeddings*.json
+tickets_import*.json
+needs_manual_check*.json
+extracted_api.jsonl
 insta_theater_work/
+ticket_work/
 ai_prompts/
 ai_prompt_*.txt
+gemini_json/
+gemini_batches/
+gemini_ticket_prompt.txt
+review_report.html
 photo_bundle*/
 raw_photos/
 *.local.json

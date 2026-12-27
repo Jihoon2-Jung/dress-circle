@@ -140,7 +140,9 @@ export function ArchivePage() {
     venueViewMode === 'tree' ? stats.venueTree.length : stats.normalizedVenues.length;
   const remainingVenuesCount = Math.max(0, totalVenueCountForMode - INITIAL_VENUES_COUNT);
 
-  const recTotal = Math.max(1, stats.totalReviews);
+  const recBaseCount =
+    stats.reviewWithBodyCount > 0 ? stats.reviewWithBodyCount : stats.totalReviews;
+  const recTotal = Math.max(1, recBaseCount);
   const recPct = {
     recommended: Math.round((stats.recommendationBreakdown.recommended / recTotal) * 100),
     mixed: Math.round((stats.recommendationBreakdown.mixed / recTotal) * 100),
@@ -182,6 +184,9 @@ export function ArchivePage() {
           </div>
           <p className="mt-1 text-[11px] text-muted tabular-nums">
             고유 작품 {stats.uniqueTitles}편
+            {stats.ticketOnlyCount > 0
+              ? ` · 후기 ${stats.reviewWithBodyCount} · 티켓 ${stats.ticketOnlyCount}`
+              : ''}
           </p>
         </button>
 
@@ -645,7 +650,9 @@ export function ArchivePage() {
                 <div className="flex items-center justify-between text-xs font-bold text-primary">
                   <span>추천 성향 분포</span>
                   <span className="tabular-nums text-[11px] text-secondary">
-                    총 {stats.totalReviews}편
+                    {stats.ticketOnlyCount > 0
+                      ? `후기 ${stats.reviewWithBodyCount}편 기준`
+                      : `총 ${stats.totalReviews}편`}
                   </span>
                 </div>
                 <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-elevated">

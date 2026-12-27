@@ -1,4 +1,5 @@
 import { normalizePlayTitleKey, normalizeVenueKey } from '@/services/analytics/venueNormalizer';
+import { hasReviewBody } from '@/types/reviewHelpers';
 import type { TheaterEmbeddingIndex, TheaterReview } from '@/types/schema';
 import { cosineSimilarity, dequantizeQ8B64ToFloat32 } from './vectorCodec';
 
@@ -39,7 +40,8 @@ export type SearchFieldKey =
   | 'stagecraft'
   | 'recommendation'
   | 'postscripts'
-  | 'hashtags';
+  | 'hashtags'
+  | 'ticketMeta';
 
 const FIELD_WEIGHTS: Record<SearchFieldKey, number> = {
   title: 1.0,
@@ -51,6 +53,7 @@ const FIELD_WEIGHTS: Record<SearchFieldKey, number> = {
   acting: 0.55,
   stagecraft: 0.55,
   recommendation: 0.5,
+  ticketMeta: 0.5,
   postscripts: 0.45,
   hashtags: 0.4,
 };
@@ -65,6 +68,7 @@ const FIELD_REASON_LABELS: Record<SearchFieldKey, string> = {
   acting: '연기 비평 일치',
   stagecraft: '무대·조명 비평 일치',
   recommendation: '추천 메모 일치',
+  ticketMeta: '티켓 정보 일치',
   postscripts: '부록 일치',
   hashtags: '해시태그 일치',
 };
@@ -146,6 +150,17 @@ interface FieldEntry {
 }
 
 function getReviewFields(review: TheaterReview): FieldEntry[] {
+  const ticketParts = review.ticket
+    ? [
+        review.ticket.seatGrade,
+        review.ticket.seat,
+        review.ticket.discountType,
+        review.ticket.bookingChannel,
+        review.ticket.production,
+        ...(review.ticket.cast ?? []),
+      ].filter((v): v is string => Boolean(v && v.trim()))
+    : [];
+
   const entries: Array<{ key: SearchFieldKey; raw: string }> = [
     { key: 'title', raw: review.title },
     { key: 'selectionReason', raw: review.selectionReason },
@@ -156,6 +171,7 @@ function getReviewFields(review: TheaterReview): FieldEntry[] {
     { key: 'acting', raw: review.critique.acting },
     { key: 'stagecraft', raw: review.critique.stagecraft },
     { key: 'recommendation', raw: review.recommendation ?? '' },
+    { key: 'ticketMeta', raw: ticketParts.join(' ') },
     { key: 'postscripts', raw: review.postscripts.join('\n') },
     { key: 'hashtags', raw: review.hashtags.join(' ') },
   ];
@@ -435,6 +451,14 @@ export function findSimilarReviews(
 
   for (const candidate of allReviews) {
     if (candidate.id === targetReview.id) continue;
+    // 본문·내부테마·임베딩이 모두 없는 순수 티켓 기록은 비평 결 추천에서 제외
+    if (
+      !hasReviewBody(candidate) &&
+      candidate.internalThemes.length === 0 &&
+      !embeddingIndex?.records[candidate.id]?.vectorQ8B64
+    ) {
+      continue;
+    }
     // 동일 작품(부제/띄어쓰기 변형 포함) N차 재관람은 별도 N차 타임라인에서 보여주므로 유사 작품 추천에서는 제외
     if (normalizePlayTitleKey(candidate.title) === targetTitleKey) continue;
 

@@ -35,9 +35,11 @@ import {
   loadComposeDraft,
   saveComposeDraft,
   type ComposeDraftPayload,
+  type ComposeTicketDraftPayload,
 } from '@/services/storage/localCache';
 import { useTheaterStore, type DraftInput, type ReviewInput } from '@/store/useTheaterStore';
-import type { TheaterDraft, TheaterReview } from '@/types/schema';
+import { getAllReviewPhotoFileIds, normalizeTicketRecord } from '@/types/reviewHelpers';
+import type { TheaterDraft, TheaterReview, TicketRecord } from '@/types/schema';
 import { isValidCalendarDate } from '@/types/validation';
 
 function todayIsoDate(): string {
@@ -46,6 +48,48 @@ function todayIsoDate(): string {
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+export function createEmptyTicketDraft(): ComposeTicketDraftPayload {
+  return {
+    photoFileIds: [],
+    seat: '',
+    seatGrade: '',
+    price: '',
+    discountType: '',
+    bookingChannel: '',
+    cast: [],
+    production: '',
+  };
+}
+
+function ticketRecordToDraft(ticket?: TicketRecord | null): ComposeTicketDraftPayload {
+  if (!ticket) return createEmptyTicketDraft();
+  return {
+    photoFileIds: [...(ticket.photoFileIds ?? [])],
+    seat: ticket.seat ?? '',
+    seatGrade: ticket.seatGrade ?? '',
+    price:
+      typeof ticket.price === 'number' && Number.isFinite(ticket.price) ? String(ticket.price) : '',
+    discountType: ticket.discountType ?? '',
+    bookingChannel: ticket.bookingChannel ?? '',
+    cast: [...(ticket.cast ?? [])],
+    production: ticket.production ?? '',
+  };
+}
+
+function hasAnyTicketDraftContent(ticket?: ComposeTicketDraftPayload): boolean {
+  if (!ticket) return false;
+  return Boolean(
+    ticket.photoFileIds.length > 0 ||
+      ticket.seat.trim() ||
+      ticket.seatGrade.trim() ||
+      ticket.price.trim() ||
+      ticket.discountType.trim() ||
+      ticket.bookingChannel.trim() ||
+      ticket.cast.some((c) => c.trim()) ||
+      ticket.production.trim(),
+  );
 }
 
 function createEmptyDraft(): ComposeDraftPayload {
@@ -68,6 +112,7 @@ function createEmptyDraft(): ComposeDraftPayload {
     hideHashtagsOnCopy: false,
     internalThemes: [],
     photoFileIds: [],
+    ticket: createEmptyTicketDraft(),
   };
 }
 
@@ -91,6 +136,7 @@ function reviewToDraft(review: TheaterReview): ComposeDraftPayload {
     hideHashtagsOnCopy: review.hideHashtagsOnCopy,
     internalThemes: [...review.internalThemes],
     photoFileIds: [...(review.photoFileIds ?? [])],
+    ticket: ticketRecordToDraft(review.ticket),
   };
 }
 
@@ -114,6 +160,7 @@ function cloudDraftToComposePayload(draft: TheaterDraft): ComposeDraftPayload {
     hideHashtagsOnCopy: draft.hideHashtagsOnCopy,
     internalThemes: [...draft.internalThemes],
     photoFileIds: [...(draft.photoFileIds ?? [])],
+    ticket: ticketRecordToDraft(draft.ticket),
   };
 }
 
@@ -133,6 +180,7 @@ function hasAnyDraftContent(draft: ComposeDraftPayload): boolean {
       draft.hashtags.length > 0 ||
       draft.internalThemes.length > 0 ||
       draft.photoFileIds.length > 0 ||
+      hasAnyTicketDraftContent(draft.ticket) ||
       draft.recommendationStatus !== 'unspecified' ||
       draft.hideHashtagsOnCopy,
   );
@@ -305,7 +353,10 @@ export function ComposePage() {
           return;
         }
       }
-      setDraft(saved.payload);
+      setDraft({
+        ...saved.payload,
+        ticket: saved.payload.ticket ?? baseDraft.ticket ?? createEmptyTicketDraft(),
+      });
       setLocalDraftSavedAt(saved.updatedAt);
     });
 
@@ -395,6 +446,35 @@ export function ComposePage() {
     }
   };
 
+  const parseTicketDraftForSave = (): { ok: true; ticket?: TicketRecord } | { ok: false } => {
+    const t = draft.ticket;
+    if (!t) return { ok: true, ticket: undefined };
+    const priceTrimmed = t.price.trim();
+    let parsedPrice: number | undefined;
+    if (priceTrimmed) {
+      const n = Number(priceTrimmed);
+      if (!Number.isInteger(n) || n < 0 || n > 10_000_000) {
+        reportValidationFailure(
+          '티켓 결제 금액은 0 ~ 10,000,000 사이의 정수(원)로 입력해 주세요.',
+          'review-ticket-price',
+        );
+        return { ok: false };
+      }
+      parsedPrice = n;
+    }
+    const normalized = normalizeTicketRecord({
+      photoFileIds: t.photoFileIds,
+      seat: t.seat,
+      seatGrade: t.seatGrade,
+      price: parsedPrice,
+      discountType: t.discountType,
+      bookingChannel: t.bookingChannel,
+      cast: t.cast,
+      production: t.production,
+    });
+    return { ok: true, ticket: normalized };
+  };
+
   const buildReviewInput = (): ReviewInput | null => {
     if (!draft.title.trim()) {
       reportValidationFailure('1. 연극 제목을 입력해 주세요.', 'review-title');
@@ -426,6 +506,9 @@ export function ComposePage() {
       runtimeMin = parsed;
     }
 
+    const parsedTicket = parseTicketDraftForSave();
+    if (!parsedTicket.ok) return null;
+
     return {
       title: draft.title,
       watchedDate: draft.watchedDate,
@@ -447,6 +530,7 @@ export function ComposePage() {
       hideHashtagsOnCopy: draft.hideHashtagsOnCopy,
       internalThemes: draft.internalThemes,
       photoFileIds: draft.photoFileIds,
+      ticket: parsedTicket.ticket,
     };
   };
 
@@ -474,6 +558,9 @@ export function ComposePage() {
       runtimeMin = parsed;
     }
 
+    const parsedTicket = parseTicketDraftForSave();
+    if (!parsedTicket.ok) return null;
+
     return {
       title: draft.title,
       watchedDate: watchedDateTrimmed,
@@ -495,6 +582,7 @@ export function ComposePage() {
       hideHashtagsOnCopy: draft.hideHashtagsOnCopy,
       internalThemes: draft.internalThemes,
       photoFileIds: draft.photoFileIds,
+      ticket: parsedTicket.ticket,
     };
   };
 
@@ -513,8 +601,8 @@ export function ComposePage() {
     try {
       const saved = await saveDraft(input, draftId ?? undefined);
 
-      // 임시저장 성공 후에만 지연 삭제 대기 중인 이전 사진을 정리
-      const keptPhotoSet = new Set(saved.photoFileIds ?? []);
+      // 임시저장 성공 후에만 지연 삭제 대기 중인 이전 사진(일반 + 티켓 사진)을 정리
+      const keptPhotoSet = new Set(getAllReviewPhotoFileIds(saved));
       const toDeleteFromDrive = Array.from(pendingRemovedPhotoIdsRef.current).filter(
         (fid) => !keptPhotoSet.has(fid),
       );
@@ -574,8 +662,8 @@ export function ComposePage() {
           ? await publishDraftAsReview(draftId, input)
           : await addReview(input);
 
-      // 저장 성공 후에만 지연 삭제 대기 중인 기존 사진들을 Drive에서 정리
-      const keptPhotoSet = new Set(saved.photoFileIds ?? []);
+      // 저장 성공 후에만 지연 삭제 대기 중인 기존 사진(일반 + 티켓 사진)을 Drive에서 정리
+      const keptPhotoSet = new Set(getAllReviewPhotoFileIds(saved));
       const toDeleteFromDrive = Array.from(pendingRemovedPhotoIdsRef.current).filter(
         (fid) => !keptPhotoSet.has(fid),
       );

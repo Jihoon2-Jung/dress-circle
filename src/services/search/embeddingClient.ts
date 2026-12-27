@@ -1,3 +1,4 @@
+import { hasReviewBody } from '@/types/reviewHelpers';
 import type {
   ReviewEmbeddingRecord,
   TheaterEmbeddingIndex,
@@ -214,8 +215,9 @@ export async function computeEmbeddingSyncStatus(
   reviews: TheaterReview[],
   index: TheaterEmbeddingIndex,
 ): Promise<EmbeddingSyncStatus> {
+  const eligibleReviews = reviews.filter(hasReviewBody);
   const staleOrMissingIds: string[] = [];
-  for (const review of reviews) {
+  for (const review of eligibleReviews) {
     const existing = index.records[review.id];
     if (!existing) {
       staleOrMissingIds.push(review.id);
@@ -227,8 +229,8 @@ export async function computeEmbeddingSyncStatus(
     }
   }
   return {
-    total: reviews.length,
-    synced: reviews.length - staleOrMissingIds.length,
+    total: eligibleReviews.length,
+    synced: eligibleReviews.length - staleOrMissingIds.length,
     staleOrMissingIds,
   };
 }
@@ -246,8 +248,8 @@ export interface SyncEmbeddingsResult {
 }
 
 /**
- * contentHash가 변경되었거나 미생성인 후기만 증분 배치(20건 단위)로 임베딩 생성 후
- * Int8 양자화 인덱스를 갱신한다. 삭제된 후기의 오래된 벡터도 자동 정리한다.
+ * contentHash가 변경되었거나 미생성인 후기(본문 있는 기록 한정)만 증분 배치(20건 단위)로 임베딩 생성 후
+ * Int8 양자화 인덱스를 갱신한다. 삭제되거나 본문이 없는 기록의 오래된 벡터도 자동 정리한다.
  */
 export async function syncReviewEmbeddings(
   reviews: TheaterReview[],
@@ -259,8 +261,9 @@ export async function syncReviewEmbeddings(
   } = {},
 ): Promise<SyncEmbeddingsResult> {
   const nowIso = (options.now ?? new Date()).toISOString();
+  const eligibleReviews = reviews.filter(hasReviewBody);
   const nextRecords: Record<string, ReviewEmbeddingRecord> = {};
-  const activeIds = new Set(reviews.map((r) => r.id));
+  const activeIds = new Set(eligibleReviews.map((r) => r.id));
 
   let prunedCount = 0;
   for (const id of Object.keys(existingIndex.records)) {
@@ -272,7 +275,7 @@ export async function syncReviewEmbeddings(
   const toEmbed: Array<{ review: TheaterReview; doc: string; hash: string }> = [];
   let skippedCount = 0;
 
-  for (const review of reviews) {
+  for (const review of eligibleReviews) {
     const doc = buildEmbeddingDocument(review);
     const hash = await computeContentHash(doc);
     const existing = existingIndex.records[review.id];

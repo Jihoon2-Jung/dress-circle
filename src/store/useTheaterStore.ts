@@ -7,7 +7,15 @@ import type {
   TheaterEmbeddingIndex,
   TheaterReview,
   ThemeMode,
+  TicketRecord,
 } from '@/types/schema';
+import {
+  getAllReviewPhotoFileIds,
+  hasReviewBody,
+  hasTicketData,
+  mergeTicketRecords,
+  normalizeTicketRecord,
+} from '@/types/reviewHelpers';
 import {
   createEmptyEmbeddingIndex,
   createEmptyTheaterDatabase,
@@ -16,6 +24,7 @@ import {
   parseTheaterEmbeddingIndex,
   parseTheaterReview,
 } from '@/types/validation';
+import { normalizePlayTitleKey } from '@/services/analytics/venueNormalizer';
 import {
   getAuthUserEmail,
   invalidateAuthToken,
@@ -36,6 +45,7 @@ import {
 } from '@/services/search/embeddingClient';
 import { compressReviewPhoto } from '@/services/media/imageProcessor';
 import {
+  cacheUploadedPhotoBlobOnly,
   clearAllPhotoCaches,
   evictPhotoFromCache,
   registerUploadedPhotoBlob,
@@ -82,6 +92,7 @@ export type RecommendationFilter =
   | 'mixed'
   | 'not_recommended'
   | 'hidden_tags';
+export type RecordTypeFilter = 'all' | 'with_review' | 'ticket_only';
 export type ReviewSortOrder = 'date_desc' | 'date_asc' | 'relevance' | 'title_asc';
 
 export interface SearchFilterState {
@@ -93,6 +104,7 @@ export interface SearchFilterState {
   entity: string; // 'all' | troupe/person keyword
   theme: string; // 'all' | internalTheme
   recommendation: RecommendationFilter;
+  recordType: RecordTypeFilter;
   rewatchOnly: boolean;
   missingPhotosOnly: boolean;
   titleGroupKey: string | null;
@@ -133,6 +145,7 @@ export interface ReviewInput {
   hideHashtagsOnCopy: boolean;
   internalThemes: string[];
   photoFileIds?: string[];
+  ticket?: TicketRecord;
 }
 
 export type DraftInput = ReviewInput;
@@ -145,6 +158,9 @@ export interface BatchProgress {
 
 const THEME_STORAGE_KEY = 'jh_dress_circle_theme';
 const MASK_CODE_STORAGE_KEY = 'jh_dress_circle_mask_code';
+const BUNDLE_CHECKPOINT_INTERVAL = 24;
+const BUNDLE_COMPRESS_SIZE_THRESHOLD_BYTES = 350 * 1024;
+const MAX_TICKET_PHOTOS = 5;
 
 export const DEFAULT_SEARCH_FILTER: SearchFilterState = {
   query: '',
@@ -155,12 +171,81 @@ export const DEFAULT_SEARCH_FILTER: SearchFilterState = {
   entity: 'all',
   theme: 'all',
   recommendation: 'all',
+  recordType: 'all',
   rewatchOnly: false,
   missingPhotosOnly: false,
   titleGroupKey: null,
   titleGroupLabel: null,
   sortBy: 'date_desc',
 };
+
+function extractPrimaryShowTime(raw: string): string | null {
+  const match = /(\d{1,2}):(\d{2})/.exec(raw);
+  if (!match) return null;
+  const hh = Number(match[1]);
+  const mm = Number(match[2]);
+  if (!Number.isFinite(hh) || !Number.isFinite(mm) || hh < 0 || hh > 24 || mm < 0 || mm > 59) {
+    return null;
+  }
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
+
+function findMatchingExistingReviewIndex(
+  existingReviews: TheaterReview[],
+  incoming: TheaterReview,
+): number {
+  const byId = existingReviews.findIndex((r) => r.id === incoming.id);
+  if (byId >= 0) return byId;
+
+  const incomingPostKey = incoming.sourceMeta?.postKey;
+  if (incomingPostKey) {
+    const byPostKey = existingReviews.findIndex(
+      (r) => r.sourceMeta?.postKey === incomingPostKey,
+    );
+    if (byPostKey >= 0) return byPostKey;
+  }
+
+  const isTicketImport =
+    incoming.sourceMeta?.importedFrom === 'ticket' ||
+    (!hasReviewBody(incoming) && hasTicketData(incoming.ticket));
+  if (!isTicketImport) {
+    return -1;
+  }
+
+  const targetTitleKey = normalizePlayTitleKey(incoming.title);
+  if (!targetTitleKey) return -1;
+
+  const sameDateAndTitleIndices: number[] = [];
+  for (let i = 0; i < existingReviews.length; i += 1) {
+    const candidate = existingReviews[i];
+    if (
+      candidate.watchedDate === incoming.watchedDate &&
+      normalizePlayTitleKey(candidate.title) === targetTitleKey
+    ) {
+      sameDateAndTitleIndices.push(i);
+    }
+  }
+  if (sameDateAndTitleIndices.length === 0) return -1;
+
+  const incomingTime = extractPrimaryShowTime(incoming.showTime);
+  if (incomingTime) {
+    const exactTimeIdx = sameDateAndTitleIndices.find(
+      (idx) => extractPrimaryShowTime(existingReviews[idx].showTime) === incomingTime,
+    );
+    if (exactTimeIdx !== undefined) return exactTimeIdx;
+  }
+
+  // 같은 날 동일 작품이 1건뿐이고, 어느 한쪽의 시작 시각이 비어 있을 때만 매칭 (낮공/밤공 종일반 오병합 방지)
+  if (sameDateAndTitleIndices.length === 1) {
+    const soleIdx = sameDateAndTitleIndices[0];
+    const soleTime = extractPrimaryShowTime(existingReviews[soleIdx].showTime);
+    if (!incomingTime || !soleTime) {
+      return soleIdx;
+    }
+  }
+
+  return -1;
+}
 
 function generateUuid(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -280,7 +365,7 @@ interface TheaterStoreState {
   importDatabase: (
     raw: unknown,
     mode: 'replace' | 'merge',
-  ) => Promise<{ addedCount: number; totalCount: number }>;
+  ) => Promise<{ addedCount: number; patchedCount?: number; totalCount: number }>;
   exportDatabaseJson: () => string;
 
   setEmbeddingWorkerUrl: (url: string | null) => Promise<void>;
@@ -293,6 +378,10 @@ interface TheaterStoreState {
 
   uploadReviewPhoto: (file: Blob, originalName?: string) => Promise<string>;
   attachPhotosToReview: (
+    reviewId: string,
+    files: File[],
+  ) => Promise<{ addedCount: number; failedCount: number; updatedReview: TheaterReview }>;
+  attachTicketPhotosToReview: (
     reviewId: string,
     files: File[],
   ) => Promise<{ addedCount: number; failedCount: number; updatedReview: TheaterReview }>;
@@ -384,15 +473,33 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
   };
 
   const maybeEmbedSingleReviewInBackground = (reviewId: string) => {
-    const workerUrl = getEffectiveWorkerUrl();
-    if (!workerUrl) return;
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-
     void (async () => {
       const state = get();
       if (!state.db) return;
       const target = state.db.reviews.find((r) => r.id === reviewId);
       if (!target) return;
+
+      // 후기 본문이 없는 티켓 전용 기록은 의미 검색 임베딩에서 제외 (기존 벡터가 있었다면 정리)
+      if (!hasReviewBody(target)) {
+        if (state.embeddingIndex.records[reviewId]) {
+          const nextRecords = { ...state.embeddingIndex.records };
+          delete nextRecords[reviewId];
+          const nextIndex: TheaterEmbeddingIndex = {
+            ...state.embeddingIndex,
+            records: nextRecords,
+          };
+          set({ embeddingIndex: nextIndex, hasUnsyncedEmbeddings: true });
+          await saveCachedEmbeddings(nextIndex);
+          await persistLocalSnapshot();
+          await pushEmbeddingsIfPossible();
+        }
+        return;
+      }
+
+      const workerUrl = getEffectiveWorkerUrl();
+      if (!workerUrl) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+
       try {
         const res = await syncReviewEmbeddings([target], state.embeddingIndex, workerUrl);
         if (res.generatedCount > 0) {
@@ -1096,11 +1203,20 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
 
       await commitDbMutation(nextDb);
 
-      // 첨부 사진 캐시 정리 (Drive 삭제는 실패해도 후기 삭제 롤백하지 않음)
-      if (target.photoFileIds && target.photoFileIds.length > 0) {
+      // 첨부 사진(일반 사진 + 티켓 사진) 캐시·Drive 정리 (Drive 삭제는 실패해도 후기 삭제 롤백하지 않음)
+      const targetPhotos = getAllReviewPhotoFileIds(target);
+      if (targetPhotos.length > 0) {
+        const stillReferenced = new Set<string>();
+        for (const r of nextDb.reviews) {
+          for (const fid of getAllReviewPhotoFileIds(r)) stillReferenced.add(fid);
+        }
+        for (const d of nextDb.drafts ?? []) {
+          for (const fid of getAllReviewPhotoFileIds(d)) stillReferenced.add(fid);
+        }
+
         const adapter = getAdapter(get().storageMode);
-        for (const fid of target.photoFileIds) {
-          if (fid.startsWith('bundle:')) continue;
+        for (const fid of targetPhotos) {
+          if (fid.startsWith('bundle:') || stillReferenced.has(fid)) continue;
           await evictPhotoFromCache(fid);
           void adapter.deletePhoto(fid).catch(() => undefined);
         }
@@ -1160,17 +1276,18 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
 
       await commitDbMutation(nextDb);
 
-      if (!options.keepPhotos && target.photoFileIds && target.photoFileIds.length > 0) {
+      const targetDraftPhotos = getAllReviewPhotoFileIds(target);
+      if (!options.keepPhotos && targetDraftPhotos.length > 0) {
         const stillReferenced = new Set<string>();
         for (const r of nextDb.reviews) {
-          for (const fid of r.photoFileIds ?? []) stillReferenced.add(fid);
+          for (const fid of getAllReviewPhotoFileIds(r)) stillReferenced.add(fid);
         }
         for (const d of nextDrafts) {
-          for (const fid of d.photoFileIds ?? []) stillReferenced.add(fid);
+          for (const fid of getAllReviewPhotoFileIds(d)) stillReferenced.add(fid);
         }
 
         const adapter = getAdapter(get().storageMode);
-        for (const fid of target.photoFileIds) {
+        for (const fid of targetDraftPhotos) {
           if (fid.startsWith('bundle:') || stillReferenced.has(fid)) continue;
           await evictPhotoFromCache(fid);
           void adapter.deletePhoto(fid).catch(() => undefined);
@@ -1259,24 +1376,72 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
       let nextReviews: TheaterReview[];
       let nextDrafts: TheaterDraft[] | undefined;
       let addedCount: number;
+      let patchedCount = 0;
 
       if (mode === 'replace') {
         nextReviews = imported.reviews;
         nextDrafts = imported.drafts;
         addedCount = imported.reviews.length;
       } else {
-        const existingIds = new Set(currentDb.reviews.map((r) => r.id));
-        const existingPostKeys = new Set(
-          currentDb.reviews
-            .map((r) => r.sourceMeta?.postKey)
-            .filter((k): k is string => Boolean(k)),
-        );
-        const newOnly = imported.reviews.filter((r) => {
-          if (existingIds.has(r.id)) return false;
-          if (r.sourceMeta?.postKey && existingPostKeys.has(r.sourceMeta.postKey)) return false;
-          return true;
-        });
-        nextReviews = [...newOnly, ...currentDb.reviews];
+        const mergedExisting = [...currentDb.reviews];
+        const newOnly: TheaterReview[] = [];
+        const patchedReviewIds = new Set<string>();
+
+        for (const incoming of imported.reviews) {
+          const matchIdx = findMatchingExistingReviewIndex(mergedExisting, incoming);
+          if (matchIdx >= 0) {
+            const existing = mergedExisting[matchIdx];
+            if (hasTicketData(incoming.ticket)) {
+              const mergedTicket = mergeTicketRecords(existing.ticket, incoming.ticket);
+              const nextShowTime =
+                !existing.showTime.trim() && incoming.showTime.trim()
+                  ? incoming.showTime.trim()
+                  : existing.showTime;
+              const nextRuntimeMin =
+                existing.runtimeMin == null && incoming.runtimeMin != null
+                  ? incoming.runtimeMin
+                  : existing.runtimeMin;
+
+              const ticketChanged =
+                JSON.stringify(mergedTicket ?? null) !== JSON.stringify(existing.ticket ?? null);
+              const metaChanged =
+                nextShowTime !== existing.showTime || nextRuntimeMin !== existing.runtimeMin;
+
+              if (ticketChanged || metaChanged) {
+                mergedExisting[matchIdx] = parseTheaterReview({
+                  ...existing,
+                  showTime: nextShowTime,
+                  runtimeMin: nextRuntimeMin,
+                  ticket: mergedTicket,
+                  updatedAt: nowIso,
+                });
+                if (!patchedReviewIds.has(existing.id)) {
+                  patchedReviewIds.add(existing.id);
+                  patchedCount += 1;
+                }
+              }
+            }
+            continue;
+          }
+
+          // 동일 Import 파일 내부 중복도 안전하게 병합/제외
+          const newMatchIdx = findMatchingExistingReviewIndex(newOnly, incoming);
+          if (newMatchIdx >= 0) {
+            const prevNew = newOnly[newMatchIdx];
+            if (hasTicketData(incoming.ticket)) {
+              newOnly[newMatchIdx] = parseTheaterReview({
+                ...prevNew,
+                ticket: mergeTicketRecords(prevNew.ticket, incoming.ticket),
+                updatedAt: nowIso,
+              });
+            }
+            continue;
+          }
+
+          newOnly.push(incoming);
+        }
+
+        nextReviews = [...newOnly, ...mergedExisting];
         addedCount = newOnly.length;
 
         const curDrafts = currentDb.drafts ?? [];
@@ -1301,7 +1466,11 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
       };
 
       await commitDbMutation(nextDb);
-      return { addedCount, totalCount: nextReviews.length };
+      return {
+        addedCount,
+        ...(patchedCount > 0 ? { patchedCount } : {}),
+        totalCount: nextReviews.length,
+      };
     },
 
     exportDatabaseJson: () => {
@@ -1539,6 +1708,86 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
       };
     },
 
+    attachTicketPhotosToReview: async (reviewId, files) => {
+      const initialDb = get().db;
+      if (!initialDb) {
+        throw new Error('데이터베이스가 초기화되지 않았습니다.');
+      }
+      const targetBefore = initialDb.reviews.find((r) => r.id === reviewId);
+      if (!targetBefore) {
+        throw new Error('티켓 사진을 추가할 관극 기록을 찾을 수 없습니다.');
+      }
+      const existingTicketPhotos = targetBefore.ticket?.photoFileIds ?? [];
+      const remainingSlots = Math.max(0, MAX_TICKET_PHOTOS - existingTicketPhotos.length);
+      if (files.length === 0 || remainingSlots === 0) {
+        if (remainingSlots === 0 && files.length > 0) {
+          throw new Error(`티켓 사진은 최대 ${MAX_TICKET_PHOTOS}장까지 첨부할 수 있습니다.`);
+        }
+        return { addedCount: 0, failedCount: 0, updatedReview: targetBefore };
+      }
+
+      const filesToUpload = files.slice(0, remainingSlots);
+      const uploadedIds: string[] = [];
+      let failedCount = 0;
+      let lastError: unknown = null;
+
+      for (const file of filesToUpload) {
+        try {
+          const fid = await get().uploadReviewPhoto(file, `ticket_${file.name}`);
+          uploadedIds.push(fid);
+        } catch (err) {
+          failedCount += 1;
+          lastError = err;
+          if (err instanceof AuthRequiredError) {
+            set({ syncStatus: 'auth_required', syncError: err.message });
+            break;
+          }
+        }
+      }
+
+      if (uploadedIds.length === 0) {
+        throw lastError instanceof Error
+          ? lastError
+          : new Error('티켓 사진 업로드 중 오류가 발생했습니다.');
+      }
+
+      const latestDb = get().db;
+      if (!latestDb) {
+        throw new Error('데이터베이스가 초기화되지 않았습니다.');
+      }
+      const existing = latestDb.reviews.find((r) => r.id === reviewId);
+      if (!existing) {
+        throw new Error('티켓 사진을 추가할 관극 기록을 찾을 수 없습니다.');
+      }
+
+      const nowIso = new Date().toISOString();
+      const mergedTicket = normalizeTicketRecord({
+        ...(existing.ticket ?? {}),
+        photoFileIds: [...(existing.ticket?.photoFileIds ?? []), ...uploadedIds],
+      });
+      const updated = parseTheaterReview({
+        ...existing,
+        ticket: mergedTicket,
+        updatedAt: nowIso,
+      });
+
+      const nextDb: TheaterDatabase = {
+        ...latestDb,
+        metadata: {
+          ...latestDb.metadata,
+          lastModifiedAt: nowIso,
+        },
+        reviews: latestDb.reviews.map((r) => (r.id === reviewId ? updated : r)),
+      };
+
+      await commitDbMutation(nextDb);
+      return {
+        addedCount: uploadedIds.length,
+        failedCount,
+        updatedReview: updated,
+      };
+    },
+
     reorderReviewPhotos: async (reviewId, orderedPhotoFileIds) => {
       const currentDb = get().db;
       if (!currentDb) {
@@ -1616,10 +1865,10 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
         }
       }
 
-      // bundle:<filename> 마커를 가진 모든 파일명 수집
+      // 일반 사진(photoFileIds) + 티켓 사진(ticket.photoFileIds)의 bundle:<filename> 마커를 모두 수집
       const neededFilenames = new Set<string>();
       for (const review of state.db.reviews) {
-        for (const fid of review.photoFileIds ?? []) {
+        for (const fid of getAllReviewPhotoFileIds(review)) {
           if (fid.startsWith('bundle:')) {
             neededFilenames.add(fid.slice('bundle:'.length));
           }
@@ -1641,11 +1890,82 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
         photoBundleProgress: { running: true, completed: 0, total: toUpload.length },
       });
 
-      const uploadedMap = new Map<string, string>();
+      const pendingCommitMap = new Map<string, string>();
+      const linkedReviewIds = new Set<string>();
       const failedFiles: string[] = [];
+      let totalUploadedCount = 0;
       let lastUploadError: unknown = null;
       let authAborted = false;
       const adapter = getAdapter(state.storageMode);
+
+      const flushPendingUploadsToDb = async () => {
+        if (pendingCommitMap.size === 0) return;
+        const batchMap = new Map(pendingCommitMap);
+        pendingCommitMap.clear();
+
+        const latestDb = get().db;
+        if (!latestDb) return;
+        const nowIso = new Date().toISOString();
+        let anyReviewChanged = false;
+
+        const updatedReviews = latestDb.reviews.map((review) => {
+          const hasReviewBundle = review.photoFileIds?.some((fid) => fid.startsWith('bundle:'));
+          const hasTicketBundle = review.ticket?.photoFileIds?.some((fid) =>
+            fid.startsWith('bundle:'),
+          );
+          if (!hasReviewBundle && !hasTicketBundle) {
+            return review;
+          }
+
+          let changed = false;
+          const nextReviewPhotoIds = review.photoFileIds?.map((fid) => {
+            if (!fid.startsWith('bundle:')) return fid;
+            const mapped = batchMap.get(fid.slice('bundle:'.length));
+            if (mapped) {
+              changed = true;
+              return mapped;
+            }
+            return fid;
+          });
+
+          let nextTicket = review.ticket;
+          if (review.ticket?.photoFileIds) {
+            const nextTicketPhotoIds = review.ticket.photoFileIds.map((fid) => {
+              if (!fid.startsWith('bundle:')) return fid;
+              const mapped = batchMap.get(fid.slice('bundle:'.length));
+              if (mapped) {
+                changed = true;
+                return mapped;
+              }
+              return fid;
+            });
+            nextTicket = {
+              ...review.ticket,
+              photoFileIds: nextTicketPhotoIds,
+            };
+          }
+
+          if (changed) {
+            anyReviewChanged = true;
+            linkedReviewIds.add(review.id);
+            return {
+              ...review,
+              ...(nextReviewPhotoIds ? { photoFileIds: nextReviewPhotoIds } : {}),
+              ...(nextTicket ? { ticket: nextTicket } : {}),
+              updatedAt: nowIso,
+            };
+          }
+          return review;
+        });
+
+        if (anyReviewChanged) {
+          await commitDbMutation({
+            ...latestDb,
+            metadata: { ...latestDb.metadata, lastModifiedAt: nowIso },
+            reviews: updatedReviews,
+          });
+        }
+      };
 
       try {
         const CONCURRENCY = 4;
@@ -1657,9 +1977,23 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
           await Promise.all(
             chunk.map(async ({ markerName, file }) => {
               try {
-                const { fileId } = await adapter.uploadPhoto(file, markerName);
-                await registerUploadedPhotoBlob(fileId, file);
-                uploadedMap.set(markerName, fileId);
+                let uploadBlob: Blob = file;
+                if (
+                  typeof document !== 'undefined' &&
+                  (file.type !== 'image/webp' || file.size > BUNDLE_COMPRESS_SIZE_THRESHOLD_BYTES)
+                ) {
+                  try {
+                    const processed = await compressReviewPhoto(file);
+                    uploadBlob = processed.blob;
+                  } catch {
+                    // 테스트 환경(jsdom) 등 캔버스 미지원 시 원본 파일로 폴백
+                    uploadBlob = file;
+                  }
+                }
+                const { fileId } = await adapter.uploadPhoto(uploadBlob, markerName);
+                await cacheUploadedPhotoBlobOnly(fileId, uploadBlob);
+                pendingCommitMap.set(markerName, fileId);
+                totalUploadedCount += 1;
               } catch (err) {
                 failedFiles.push(markerName);
                 lastUploadError = err;
@@ -1675,49 +2009,27 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
               }
             }),
           );
+
+          // 수백 장 일괄 업로드 중 중단/토큰 만료 대비: 24장 단위로 중간 체크포인트 커밋
+          if (!authAborted && pendingCommitMap.size >= BUNDLE_CHECKPOINT_INTERVAL) {
+            await flushPendingUploadsToDb();
+          }
         }
 
-        if (uploadedMap.size === 0) {
+        if (totalUploadedCount === 0) {
           if (failedFiles.length > 0 && lastUploadError) {
             throw lastUploadError;
           }
           return { uploadedCount: 0, linkedReviewCount: 0, missingFiles, failedFiles };
         }
 
-        let linkedReviewCount = 0;
-        const latestDb = get().db!;
-        const nowIso = new Date().toISOString();
-        const updatedReviews = latestDb.reviews.map((review) => {
-          if (!review.photoFileIds?.some((fid) => fid.startsWith('bundle:'))) {
-            return review;
-          }
-          let changed = false;
-          const nextPhotoIds = review.photoFileIds.map((fid) => {
-            if (!fid.startsWith('bundle:')) return fid;
-            const name = fid.slice('bundle:'.length);
-            const mapped = uploadedMap.get(name);
-            if (mapped) {
-              changed = true;
-              return mapped;
-            }
-            return fid;
-          });
-          if (changed) {
-            linkedReviewCount += 1;
-            return { ...review, photoFileIds: nextPhotoIds, updatedAt: nowIso };
-          }
-          return review;
-        });
-
-        await commitDbMutation({
-          ...latestDb,
-          metadata: { ...latestDb.metadata, lastModifiedAt: nowIso },
-          reviews: updatedReviews,
-        });
+        if (pendingCommitMap.size > 0) {
+          await flushPendingUploadsToDb();
+        }
 
         return {
-          uploadedCount: uploadedMap.size,
-          linkedReviewCount,
+          uploadedCount: totalUploadedCount,
+          linkedReviewCount: linkedReviewIds.size,
           missingFiles,
           failedFiles,
         };

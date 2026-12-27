@@ -1,4 +1,5 @@
 import type { TheaterReview } from '@/types/schema';
+import { hasReviewBody, hasTicketData } from '@/types/reviewHelpers';
 import { compactText } from '@/services/search/hybridSearch';
 import {
   buildNormalizedVenueList,
@@ -56,6 +57,9 @@ export interface TimeSlotCounts {
 
 export interface ArchiveStats {
   totalReviews: number;
+  reviewWithBodyCount: number;
+  ticketOnlyCount: number;
+  ticketAttachedCount: number;
   thisYearReviews: number;
   currentYear: string;
   uniqueTitles: number;
@@ -200,11 +204,15 @@ export function computeArchiveStats(
   const timeSlotCounts: TimeSlotCounts = { matinee: 0, evening: 0, other: 0 };
 
   let thisYearReviews = 0;
+  let reviewWithBodyCount = 0;
+  let ticketAttachedCount = 0;
 
   for (const review of reviews) {
     const year = review.watchedDate.slice(0, 4);
     yearMap.set(year, (yearMap.get(year) ?? 0) + 1);
     if (year === currentYear) thisYearReviews += 1;
+    if (hasReviewBody(review)) reviewWithBodyCount += 1;
+    if (hasTicketData(review.ticket)) ticketAttachedCount += 1;
 
     // 추천 성향 & 비공개 태그 통계
     const status = review.recommendationStatus ?? 'unspecified';
@@ -319,6 +327,9 @@ export function computeArchiveStats(
 
   return {
     totalReviews: reviews.length,
+    reviewWithBodyCount,
+    ticketOnlyCount: reviews.length - reviewWithBodyCount,
+    ticketAttachedCount,
     thisYearReviews,
     currentYear,
     uniqueTitles: titleGroups.size,

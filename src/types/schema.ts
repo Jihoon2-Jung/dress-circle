@@ -14,9 +14,28 @@ export type RecommendationStatus =
   | 'unspecified';
 
 export interface TheaterReviewSourceMeta {
-  importedFrom?: 'instagram';
+  importedFrom?: 'instagram' | 'ticket';
   postKey?: string;
   originalCaptionHash?: string;
+}
+
+export interface TicketRecord {
+  /** 티켓 전용 사진 (Google Drive photos/ 내 WebP 파일 ID 또는 'bundle:<파일명>', 최대 5장) */
+  photoFileIds?: string[];
+  /** 좌석 원문 (예: '1층 B구역 5열 12번', '자유석') */
+  seat?: string;
+  /** 좌석 등급 (예: 'R석', 'S석', '전석', 'OP석') */
+  seatGrade?: string;
+  /** 최종 실결제 티켓 금액 (원 단위 정수, 초대권/무료는 0, 미표기 시 null) */
+  price?: number | null;
+  /** 티켓에 표기된 권종·할인명 원문 (예: '조기예매할인', '재관람할인', '초대권') */
+  discountType?: string;
+  /** 예매처·발권처 (예: '인터파크', '예스24', '국립극단', '예술의전당') */
+  bookingChannel?: string;
+  /** 티켓에 실제 인쇄된 출연진 배열 */
+  cast?: string[];
+  /** 티켓에 명시된 대표 극단·제작사 */
+  production?: string;
 }
 
 export interface TheaterReview {
@@ -37,6 +56,7 @@ export interface TheaterReview {
   hideHashtagsOnCopy: boolean; // 9-b. 부정적 후기 등 인스타 복사 시 해시태그 생략 여부
   internalThemes: string[]; // 맥락 검색 보조 키워드 (예: ['비극', '2막전환', '메타연극', '조명연출'])
   photoFileIds?: string[]; // Google Drive photos/ 내 WebP 파일 ID
+  ticket?: TicketRecord; // 전체 후기 공통 실물 티켓 정보 및 티켓 사진 (인스타 복사 미포함)
   sourceMeta?: TheaterReviewSourceMeta;
   createdAt: string; // ISO 8601
   updatedAt: string; // ISO 8601
@@ -69,6 +89,7 @@ export interface TheaterDraft {
   hideHashtagsOnCopy: boolean;
   internalThemes: string[];
   photoFileIds?: string[];
+  ticket?: TicketRecord;
   createdAt: string; // ISO 8601
   updatedAt: string; // ISO 8601
 }
