@@ -37,7 +37,9 @@ jobs:
           npm run test
 
       - name: Python Importer Tests
-        run: python3 -m unittest discover -s tests -p "test_*.py" -v
+        run: |
+          python3 -m pip install --quiet Pillow
+          python3 -m unittest discover -s tests -p "test_*.py" -v
 
       - name: Build production bundle
         env:

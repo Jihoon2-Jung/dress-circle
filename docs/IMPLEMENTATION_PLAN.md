@@ -43,7 +43,7 @@
 - [x] **M3:** Google Drive (`JH_Dress_Circle/`) 어댑터(429/5xx 지수 백오프 재시도 포함), Write Mutex, IndexedDB 캐시, `useTheaterStore` (`saveDraft`/`deleteDraft`/`publishDraftAsReview`/`attachTicketPhotosToReview` · 티켓 업서트-병합 · 24장 체크포인트 `uploadPhotoBundle`) + 단위 테스트 (`syncConflict.test.ts` 4건, `theaterStore.test.ts` 2건)
 - [x] **M4:** `OnboardingView`, `AppShell`, `ReviewsPage` (3분할 `전체/후기만/티켓 기록` 필터·전용 `titleGroupKey` 필터·`?review=` 직통 열람·임시저장 이어쓰기 배너·사진 미첨부 배너/필터·카드/상세 1클릭 사진/티켓 사진 바로 올리기·순수 초성 AI 호출 제외·40편 점진 렌더링), `ComposePage` (실시간 미리보기·접이식 `실물 티켓 정보·티켓 사진` 슬롯·명시적 `임시저장` 버튼 & 접이식 `임시저장함`·모바일 날짜 7:5 레이아웃·`AI 다듬기용 프롬프트 복사`·`SmartPasteModal`·N차 비교·사진 지연 삭제), `ArchivePage` (복합 공연장 트리 + 3탭 인사이트 + 후기 있는 기록 기준 추천 비율 보정 + N차 부제/띄어쓰기 통합 및 날짜 칩 바로 열람), `SettingsPage` (Drive·백업·JSON 병합/티켓 패치·사진번들 24장 체크포인트/부분 실패 복구·공연장 일괄 병합·사진 미첨부 점검·Workers AI 관리) + 단위/UI/감사 테스트 (`venueAndParser.test.ts` 6건, `uiComponents.test.tsx` 16건, `auditFixes.test.tsx` 12건, `mobileNative.test.ts` 15건, `photoLightbox.test.tsx` 6건, `ticketRecords.test.tsx` 7건)
 - [x] **M5:** `scripts/instagram_theater_importer.py` (`--existing-db` 증분 중복 제외 지원 포함, `tests/test_instagram_theater_importer.py` 7건) + `scripts/ticket_importer.py` (수백 장 티켓 전처리·Gemini API/Gem 추출·3단계 기존 DB 매칭·HTML 검수 리포트, `tests/test_ticket_importer.py` 3건) 검증 완료
-- [x] **M6:** `.github/workflows/deploy.yml` (Node 24 대응 공식 액션 `v5`~`v7` 업그레이드) 및 GitHub Pages(`/dress-circle/`) 배포·Google Drive 연동 완료
+- [x] **M6:** `.github/workflows/deploy.yml` (Node 24 대응 공식 액션 `v5`~`v7` 업그레이드 · Python 티켓 임포터 CI용 `Pillow` 설치 포함) 및 GitHub Pages(`/dress-circle/`) 배포·Google Drive 연동 완료
 
 ---
 
