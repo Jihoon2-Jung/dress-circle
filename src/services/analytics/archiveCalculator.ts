@@ -208,9 +208,12 @@ export function computeArchiveStats(
   let ticketAttachedCount = 0;
 
   for (const review of reviews) {
-    const year = review.watchedDate.slice(0, 4);
-    yearMap.set(year, (yearMap.get(year) ?? 0) + 1);
-    if (year === currentYear) thisYearReviews += 1;
+    const yearMatch = /^(\d{4})-/.exec(review.watchedDate);
+    if (yearMatch) {
+      const year = yearMatch[1];
+      yearMap.set(year, (yearMap.get(year) ?? 0) + 1);
+      if (year === currentYear) thisYearReviews += 1;
+    }
     if (hasReviewBody(review)) reviewWithBodyCount += 1;
     if (hasTicketData(review.ticket)) ticketAttachedCount += 1;
 
@@ -221,13 +224,15 @@ export function computeArchiveStats(
       recommendationBreakdown.hiddenHashtags += 1;
     }
 
-    // 요일 & 시간대 통계
-    const wdIdx = getUtcWeekdayIndex(review.watchedDate);
-    if (wdIdx !== null) {
-      weekdayBuckets[wdIdx].count += 1;
+    // 요일 & 시간대 통계 (날짜 미확정 기록은 개막일 쏠림 방지를 위해 제외)
+    if (!review.dateUncertain) {
+      const wdIdx = getUtcWeekdayIndex(review.watchedDate);
+      if (wdIdx !== null) {
+        weekdayBuckets[wdIdx].count += 1;
+      }
+      const slot = classifyShowTimeSlot(review.showTime);
+      timeSlotCounts[slot] += 1;
     }
-    const slot = classifyShowTimeSlot(review.showTime);
-    timeSlotCounts[slot] += 1;
 
     // 내부 테마 집계
     for (const rawTheme of review.internalThemes) {
@@ -263,6 +268,7 @@ export function computeArchiveStats(
     count: 0,
   }));
   for (const review of reviews) {
+    if (review.dateUncertain) continue;
     if (options.selectedYear && review.watchedDate.slice(0, 4) !== options.selectedYear) {
       continue;
     }

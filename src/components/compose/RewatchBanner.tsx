@@ -20,7 +20,12 @@ export function RewatchBanner({ previousReviews }: RewatchBannerProps) {
           <History className="h-4 w-4 shrink-0" />
           <span>
             N차 관람 감지 ({previousReviews.length + 1}회차) — 이전 관람:{' '}
-            <span className="tabular-nums">{latest.watchedDate}</span> ({latest.venue})
+            <span className="tabular-nums">
+              {latest.dateUncertain
+                ? latest.performancePeriod || latest.watchedDate || '날짜 미확정'
+                : latest.watchedDate}
+            </span>{' '}
+            ({latest.venue})
           </span>
         </div>
 
@@ -43,7 +48,10 @@ export function RewatchBanner({ previousReviews }: RewatchBannerProps) {
             >
               <div className="flex items-center justify-between gap-2 font-bold text-primary">
                 <span className="tabular-nums">
-                  {prev.watchedDate} {prev.showTime}
+                  {prev.dateUncertain
+                    ? prev.performancePeriod || prev.watchedDate || '날짜 미확정'
+                    : prev.watchedDate}{' '}
+                  {prev.showTime}
                 </span>
                 <span className="text-secondary">{prev.venue}</span>
               </div>

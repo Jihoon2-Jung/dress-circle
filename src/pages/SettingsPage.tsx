@@ -208,16 +208,21 @@ export function SettingsPage() {
     }
   };
 
-  // 중복 날짜+작품, 사진 미첨부 및 사진 번들 대기 수 계산 (일반 사진 + 티켓 사진 합산)
+  // 중복 날짜+작품, 사진 미첨부, 날짜 미확정 및 사진 번들 대기 수 계산 (일반 사진 + 티켓 사진 합산)
   const integrityReport = useMemo(() => {
     const groups = new Map<string, typeof reviews>();
     let pendingBundlePhotos = 0;
     let missingPhotoCount = 0;
+    let dateUncertainCount = 0;
     for (const r of reviews) {
-      const key = `${r.watchedDate}::${compactText(r.title)}`;
-      const list = groups.get(key) ?? [];
-      list.push(r);
-      groups.set(key, list);
+      if (r.dateUncertain) {
+        dateUncertainCount += 1;
+      } else if (r.watchedDate) {
+        const key = `${r.watchedDate}::${compactText(r.title)}`;
+        const list = groups.get(key) ?? [];
+        list.push(r);
+        groups.set(key, list);
+      }
 
       const allPhotos = getAllReviewPhotoFileIds(r);
       if (allPhotos.length === 0) {
@@ -229,7 +234,7 @@ export function SettingsPage() {
       }
     }
     const duplicates = Array.from(groups.values()).filter((list) => list.length >= 2);
-    return { duplicates, pendingBundlePhotos, missingPhotoCount };
+    return { duplicates, pendingBundlePhotos, missingPhotoCount, dateUncertainCount };
   }, [reviews]);
 
   const handleExportJson = async () => {
@@ -1247,7 +1252,7 @@ export function SettingsPage() {
 
         {expandedSections.integrity && (
           <div className="border-t border-subtle px-5 pb-5 pt-4">
-        <div className="grid gap-3 text-xs sm:grid-cols-3">
+        <div className="grid gap-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-xl border border-subtle bg-canvas/60 p-3.5">
             <div className="font-bold text-primary">동일 날짜 + 작품 중복 후보</div>
             {integrityReport.duplicates.length === 0 ? (
@@ -1297,6 +1302,36 @@ export function SettingsPage() {
                   className="rounded-lg border border-status-warn/40 bg-status-warn/10 px-2.5 py-1 text-[11px] font-bold text-status-warn transition-colors hover:bg-status-warn hover:text-white"
                 >
                   사진 없는 후기 모아보기
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-col justify-between gap-2 rounded-xl border border-subtle bg-canvas/60 p-3.5">
+            <div>
+              <div className="font-bold text-primary">관람일 미확정 기록</div>
+              <p
+                className={`mt-1 tabular-nums ${
+                  integrityReport.dateUncertainCount === 0 ? 'text-status-ok' : 'text-status-warn'
+                }`}
+              >
+                {integrityReport.dateUncertainCount === 0
+                  ? '모든 관극 기록의 관람일이 확정되었습니다.'
+                  : `${integrityReport.dateUncertainCount}편이 공연기간 기준 임시 보관 중입니다.`}
+              </p>
+            </div>
+            {integrityReport.dateUncertainCount > 0 && (
+              <div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetSearchFilter();
+                    setSearchFilter({ dateUncertainOnly: true });
+                    navigate('/');
+                  }}
+                  className="rounded-lg border border-status-warn/40 bg-status-warn/10 px-2.5 py-1 text-[11px] font-bold text-status-warn transition-colors hover:bg-status-warn hover:text-white"
+                >
+                  날짜 미확정 모아보기
                 </button>
               </div>
             )}

@@ -1008,10 +1008,14 @@ export function ArchivePage() {
                         e.stopPropagation();
                         openSpecificReview(rev.id);
                       }}
-                      title={`${rev.title} (${rev.watchedDate}) 상세 바로 열기`}
+                      title={`${rev.title} (${rev.dateUncertain ? rev.performancePeriod || rev.watchedDate || '날짜 미정' : rev.watchedDate}) 상세 바로 열기`}
                       className="rounded-md border border-subtle bg-elevated px-2 py-0.5 text-[10px] font-semibold tabular-nums text-secondary transition-colors hover:border-velvet/50 hover:bg-velvet/10 hover:text-velvet"
                     >
-                      {rev.watchedDate}
+                      {rev.dateUncertain
+                        ? rev.watchedDate
+                          ? `${rev.watchedDate.slice(0, 4)} (미정)`
+                          : '날짜 미정'
+                        : rev.watchedDate}
                     </button>
                   ))}
                 </div>

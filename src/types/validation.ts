@@ -73,11 +73,6 @@ const personalCodeSchema = z
   .refine((v) => v.length <= 40, '개인코드는 40자 이하로 입력해 주세요.')
   .refine((v) => !/[\r\n]/.test(v), '개인코드에는 줄바꿈을 포함할 수 없습니다.');
 
-const watchedDateSchema = z
-  .string()
-  .transform((v) => v.normalize('NFC').trim())
-  .refine(isValidCalendarDate, '관람일은 실제 달력에 존재하는 YYYY-MM-DD 형식이어야 합니다.');
-
 const postscriptItemSchema = z
   .string()
   .transform((v) => normalizeMultilineText(v).replace(/^\s*\++\s*/, '').trim())
@@ -198,63 +193,88 @@ export const ticketRecordSchema = z
     return hasAny ? ticket : undefined;
   });
 
-const baseTheaterReviewObjectSchema = z.object({
-  id: z.string().trim().min(1, '후기 ID는 필수입니다.').max(100),
-  title: trimmedRequiredStringSchema('연극 제목', 200),
-  watchedDate: watchedDateSchema,
-  personalCode: personalCodeSchema.default(''),
-  showTime: z
-    .string()
-    .transform((v) => normalizeMultilineText(v).trim())
-    .refine((v) => v.length <= 60, '공연 시작 시간은 60자 이하로 입력해 주세요.')
-    .default(''),
-  runtimeMin: z
-    .number()
-    .int('런타임은 정수(분)로 입력해 주세요.')
-    .min(1, '런타임은 1분 이상이어야 합니다.')
-    .max(1440, '런타임은 1,440분 이하여야 합니다.')
-    .nullable()
-    .optional(),
-  venue: trimmedRequiredStringSchema('공연장명', 200),
-  selectionReason: normalizedTextSchema(500)
-    .transform((v) => v.trim())
-    .default(''),
-  oneLiner: normalizedTextSchema(600)
-    .transform((v) => v.trim())
-    .optional(),
-  critique: critiqueBlocksSchema,
-  recommendation: normalizedTextSchema(4000)
-    .transform((v) => v.trim())
-    .optional(),
-  recommendationStatus: recommendationStatusSchema.optional().default('unspecified'),
-  postscripts: z
-    .array(postscriptItemSchema)
-    .max(50, '부록은 최대 50개까지 입력할 수 있습니다.')
-    .default([])
-    .transform((items) => items.filter((item) => item.length > 0)),
-  hashtags: z
-    .array(hashtagItemSchema)
-    .max(50, '해시태그는 최대 50개까지 입력할 수 있습니다.')
-    .default([])
-    .transform(dedupeNonEmpty),
-  hideHashtagsOnCopy: z.boolean().default(false),
-  internalThemes: z
-    .array(internalThemeItemSchema)
-    .max(30, '내부 테마는 최대 30개까지 입력할 수 있습니다.')
-    .default([])
-    .transform(dedupeNonEmpty),
-  photoFileIds: z
-    .array(z.string().trim().min(1).max(300))
-    .max(20, '사진은 최대 20장까지 첨부할 수 있습니다.')
-    .optional(),
-  ticket: ticketRecordSchema
-    .nullable()
-    .optional()
-    .transform((v) => v ?? undefined),
-  sourceMeta: theaterReviewSourceMetaSchema,
-  createdAt: isoDateStringSchema,
-  updatedAt: isoDateStringSchema,
-});
+const optionalWatchedDateSchema = z
+  .string()
+  .transform((v) => v.normalize('NFC').trim())
+  .refine(
+    (v) => v === '' || isValidCalendarDate(v),
+    '관람일은 비어 있거나 실제 달력에 존재하는 YYYY-MM-DD 형식이어야 합니다.',
+  );
+
+const optionalDateUncertainSchema = z
+  .boolean()
+  .optional()
+  .transform((v) => (v ? true : undefined));
+
+const baseTheaterReviewObjectSchema = z
+  .object({
+    id: z.string().trim().min(1, '후기 ID는 필수입니다.').max(100),
+    title: trimmedRequiredStringSchema('연극 제목', 200),
+    watchedDate: optionalWatchedDateSchema.default(''),
+    dateUncertain: optionalDateUncertainSchema,
+    performancePeriod: optionalNullableShortString(120),
+    personalCode: personalCodeSchema.default(''),
+    showTime: z
+      .string()
+      .transform((v) => normalizeMultilineText(v).trim())
+      .refine((v) => v.length <= 60, '공연 시작 시간은 60자 이하로 입력해 주세요.')
+      .default(''),
+    runtimeMin: z
+      .number()
+      .int('런타임은 정수(분)로 입력해 주세요.')
+      .min(1, '런타임은 1분 이상이어야 합니다.')
+      .max(1440, '런타임은 1,440분 이하여야 합니다.')
+      .nullable()
+      .optional(),
+    venue: trimmedRequiredStringSchema('공연장명', 200),
+    selectionReason: normalizedTextSchema(500)
+      .transform((v) => v.trim())
+      .default(''),
+    oneLiner: normalizedTextSchema(600)
+      .transform((v) => v.trim())
+      .optional(),
+    critique: critiqueBlocksSchema,
+    recommendation: normalizedTextSchema(4000)
+      .transform((v) => v.trim())
+      .optional(),
+    recommendationStatus: recommendationStatusSchema.optional().default('unspecified'),
+    postscripts: z
+      .array(postscriptItemSchema)
+      .max(50, '부록은 최대 50개까지 입력할 수 있습니다.')
+      .default([])
+      .transform((items) => items.filter((item) => item.length > 0)),
+    hashtags: z
+      .array(hashtagItemSchema)
+      .max(50, '해시태그는 최대 50개까지 입력할 수 있습니다.')
+      .default([])
+      .transform(dedupeNonEmpty),
+    hideHashtagsOnCopy: z.boolean().default(false),
+    internalThemes: z
+      .array(internalThemeItemSchema)
+      .max(30, '내부 테마는 최대 30개까지 입력할 수 있습니다.')
+      .default([])
+      .transform(dedupeNonEmpty),
+    photoFileIds: z
+      .array(z.string().trim().min(1).max(300))
+      .max(20, '사진은 최대 20장까지 첨부할 수 있습니다.')
+      .optional(),
+    ticket: ticketRecordSchema
+      .nullable()
+      .optional()
+      .transform((v) => v ?? undefined),
+    sourceMeta: theaterReviewSourceMetaSchema,
+    createdAt: isoDateStringSchema,
+    updatedAt: isoDateStringSchema,
+  })
+  .superRefine((review, ctx) => {
+    if (!review.dateUncertain && !isValidCalendarDate(review.watchedDate)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['watchedDate'],
+        message: '관람일은 실제 달력에 존재하는 YYYY-MM-DD 형식이어야 합니다.',
+      });
+    }
+  });
 
 function hasForbiddenRatingField(raw: unknown): string | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
@@ -281,20 +301,14 @@ export const theaterReviewSchema = z
   })
   .pipe(baseTheaterReviewObjectSchema);
 
-const optionalWatchedDateSchema = z
-  .string()
-  .transform((v) => v.normalize('NFC').trim())
-  .refine(
-    (v) => v === '' || isValidCalendarDate(v),
-    '관람일은 비어 있거나 실제 달력에 존재하는 YYYY-MM-DD 형식이어야 합니다.',
-  );
-
 const baseTheaterDraftObjectSchema = z.object({
   id: z.string().trim().min(1, '임시저장 ID는 필수입니다.').max(100),
   title: normalizedTextSchema(200)
     .transform((v) => v.trim())
     .default(''),
   watchedDate: optionalWatchedDateSchema.default(''),
+  dateUncertain: optionalDateUncertainSchema,
+  performancePeriod: optionalNullableShortString(120),
   personalCode: personalCodeSchema.default(''),
   showTime: z
     .string()

@@ -41,7 +41,9 @@ export interface TicketRecord {
 export interface TheaterReview {
   id: string; // UUID v4
   title: string; // 1. 연극 제목 (필수)
-  watchedDate: string; // 2-a. 관람일 'YYYY-MM-DD' (실달력 검증)
+  watchedDate: string; // 2-a. 관람일 'YYYY-MM-DD' (실달력 검증; dateUncertain === true일 때 '' 허용)
+  dateUncertain?: boolean; // 관람일 미확정 플래그 (true일 때 월/요일/시간대 통계 제외 및 미확정 배지·필터 표시)
+  performancePeriod?: string; // 파악된 공연기간 참고 원문 (예: '2010.08.19 ~ 2010.09.12', '2009년 오픈런')
   personalCode: string; // 2-b. 개인코드 (불투명 문자열: '1', '12', '2.9', '2-1' 등 원형 보존)
   showTime: string; // 2-c. 공연 시작 시간 (예: '19:00', '15:00, 19:00')
   runtimeMin?: number | null; // 선택: 런타임(분)
@@ -75,6 +77,8 @@ export interface TheaterDraft {
   id: string; // UUID v4
   title: string; // 미입력 허용 ('')
   watchedDate: string; // '' 또는 'YYYY-MM-DD'
+  dateUncertain?: boolean;
+  performancePeriod?: string;
   personalCode: string; // 불투명 문자열 원형 보존
   showTime: string;
   runtimeMin?: number | null;

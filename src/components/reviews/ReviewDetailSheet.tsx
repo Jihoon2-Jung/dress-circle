@@ -1,5 +1,6 @@
 import {
   ArrowLeftRight,
+  CalendarClock,
   Check,
   ClipboardCopy,
   History,
@@ -225,6 +226,30 @@ export function ReviewDetailSheet({
         }
       >
         <div className="space-y-5">
+          {/* 관람일 미확정 안내 & 1클릭 날짜 입력 CTA */}
+          {review.dateUncertain && (
+            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-status-warn/35 bg-status-warn/10 px-4 py-3">
+              <div className="min-w-0 space-y-0.5 text-xs">
+                <div className="inline-flex items-center gap-1.5 font-bold text-status-warn">
+                  <CalendarClock className="h-4 w-4 shrink-0" />
+                  관람일 미확정 기록
+                </div>
+                <p className="text-[11px] text-secondary">
+                  {review.performancePeriod
+                    ? `파악된 공연기간: ${review.performancePeriod}`
+                    : '파악된 공연기간 정보가 아직 없습니다.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onEdit(review.id)}
+                className="shrink-0 rounded-xl bg-status-warn px-3 py-1.5 text-xs font-bold text-white transition-opacity hover:opacity-90"
+              >
+                날짜 입력하기
+              </button>
+            </div>
+          )}
+
           {/* N차 재관람 타임라인 */}
           {rewatchTimeline.length >= 2 && (
             <div className="rounded-2xl border border-spotlight/30 bg-spotlight/10 p-3.5">
@@ -236,6 +261,11 @@ export function ReviewDetailSheet({
                 {rewatchTimeline.map((entry, idx) => {
                   const isCurrent = entry.id === review.id;
                   const entryHasReview = hasReviewBody(entry);
+                  const dateLabel = entry.dateUncertain
+                    ? entry.watchedDate
+                      ? `${entry.watchedDate.slice(0, 4)} (미정)`
+                      : '날짜 미정'
+                    : entry.watchedDate;
                   return (
                     <button
                       key={entry.id}
@@ -248,7 +278,7 @@ export function ReviewDetailSheet({
                       }`}
                     >
                       <span>
-                        {idx + 1}회차 · {entry.watchedDate}
+                        {idx + 1}회차 · {dateLabel}
                       </span>
                       {!entryHasReview && (
                         <Ticket

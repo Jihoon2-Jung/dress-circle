@@ -57,6 +57,8 @@ export interface ComposeTicketDraftPayload {
 export interface ComposeDraftPayload {
   title: string;
   watchedDate: string;
+  dateUncertain?: boolean;
+  performancePeriod?: string;
   personalCode: string;
   showTime: string;
   runtimeMin: string;

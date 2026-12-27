@@ -107,6 +107,7 @@ export interface SearchFilterState {
   recordType: RecordTypeFilter;
   rewatchOnly: boolean;
   missingPhotosOnly: boolean;
+  dateUncertainOnly: boolean;
   titleGroupKey: string | null;
   titleGroupLabel: string | null;
   sortBy: ReviewSortOrder;
@@ -127,6 +128,8 @@ export interface ToastMessage {
 export interface ReviewInput {
   title: string;
   watchedDate: string;
+  dateUncertain?: boolean;
+  performancePeriod?: string;
   personalCode: string;
   showTime: string;
   runtimeMin?: number | null;
@@ -174,6 +177,7 @@ export const DEFAULT_SEARCH_FILTER: SearchFilterState = {
   recordType: 'all',
   rewatchOnly: false,
   missingPhotosOnly: false,
+  dateUncertainOnly: false,
   titleGroupKey: null,
   titleGroupLabel: null,
   sortBy: 'date_desc',
@@ -212,6 +216,11 @@ function findMatchingExistingReviewIndex(
     return -1;
   }
 
+  // 날짜 미확정(또는 빈 날짜) 티켓은 id/postKey가 일치하지 않는 한 날짜+제목 자동 병합을 생략해 오병합 방지
+  if (incoming.dateUncertain || !incoming.watchedDate) {
+    return -1;
+  }
+
   const targetTitleKey = normalizePlayTitleKey(incoming.title);
   if (!targetTitleKey) return -1;
 
@@ -219,6 +228,7 @@ function findMatchingExistingReviewIndex(
   for (let i = 0; i < existingReviews.length; i += 1) {
     const candidate = existingReviews[i];
     if (
+      !candidate.dateUncertain &&
       candidate.watchedDate === incoming.watchedDate &&
       normalizePlayTitleKey(candidate.title) === targetTitleKey
     ) {

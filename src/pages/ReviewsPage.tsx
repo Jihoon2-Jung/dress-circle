@@ -1,4 +1,5 @@
 import {
+  CalendarClock,
   Camera,
   ChevronDown,
   ChevronUp,
@@ -214,10 +215,19 @@ export function ReviewsPage() {
     [reviews],
   );
 
+  const dateUncertainCount = useMemo(
+    () => reviews.filter((r) => Boolean(r.dateUncertain)).length,
+    [reviews],
+  );
+
   const filterOptions = useMemo(() => {
-    const years = Array.from(new Set(reviews.map((r) => r.watchedDate.slice(0, 4)))).sort((a, b) =>
-      b.localeCompare(a),
-    );
+    const years = Array.from(
+      new Set(
+        reviews
+          .map((r) => r.watchedDate.slice(0, 4))
+          .filter((y) => /^\d{4}$/.test(y)),
+      ),
+    ).sort((a, b) => b.localeCompare(a));
     const venues = buildNormalizedVenueList(reviews).map((v) => v.label);
     const entityCounts = new Map<string, { label: string; count: number }>();
     for (const r of reviews) {
@@ -249,6 +259,7 @@ export function ReviewsPage() {
     searchFilter.recordType !== 'all' ||
     searchFilter.rewatchOnly ||
     searchFilter.missingPhotosOnly ||
+    searchFilter.dateUncertainOnly ||
     Boolean(searchFilter.titleGroupKey);
 
   const filteredMatches = useMemo((): HybridSearchMatch[] => {
@@ -268,8 +279,10 @@ export function ReviewsPage() {
       if (searchFilter.year !== 'all' && r.watchedDate.slice(0, 4) !== searchFilter.year) {
         return false;
       }
-      if (searchFilter.month !== 'all' && r.watchedDate.slice(5, 7) !== searchFilter.month) {
-        return false;
+      if (searchFilter.month !== 'all') {
+        if (r.dateUncertain || r.watchedDate.slice(5, 7) !== searchFilter.month) {
+          return false;
+        }
       }
       if (!matchesVenueFilter(r.venue, searchFilter.venue)) {
         return false;
@@ -308,6 +321,9 @@ export function ReviewsPage() {
       if (searchFilter.missingPhotosOnly && getAllReviewPhotoFileIds(r).length > 0) {
         return false;
       }
+      if (searchFilter.dateUncertainOnly && !r.dateUncertain) {
+        return false;
+      }
       return true;
     });
 
@@ -332,7 +348,11 @@ export function ReviewsPage() {
     const sorted = [...results];
     sorted.sort((a, b) => {
       if (effectiveSort === 'date_asc') {
-        return a.review.watchedDate.localeCompare(b.review.watchedDate);
+        const aKey = a.review.watchedDate || '9999-99-99';
+        const bKey = b.review.watchedDate || '9999-99-99';
+        const ascCmp = aKey.localeCompare(bKey);
+        if (ascCmp !== 0) return ascCmp;
+        return a.review.title.localeCompare(b.review.title, 'ko');
       }
       if (effectiveSort === 'title_asc') {
         return a.review.title.localeCompare(b.review.title, 'ko');
@@ -496,38 +516,63 @@ export function ReviewsPage() {
           </div>
         </div>
 
-        {/* 기록 유형 3분할 칩 (티켓 기록이 1편 이상 있거나 필터 활성 시 노출 — 상단 경고 노티 없음) */}
-        {(recordCounts.ticketOnly > 0 || searchFilter.recordType !== 'all') && (
-          <div
-            role="group"
-            aria-label="기록 유형 필터"
-            className="inline-flex flex-wrap items-center gap-1 rounded-2xl border border-subtle bg-surface p-1 shadow-card"
-          >
-            {(
-              [
-                ['all', `전체 ${recordCounts.total}`],
-                ['with_review', `후기만 ${recordCounts.withReview}`],
-                ['ticket_only', `티켓 기록 ${recordCounts.ticketOnly}`],
-              ] as Array<[RecordTypeFilter, string]>
-            ).map(([val, label]) => {
-              const active = searchFilter.recordType === val;
-              return (
-                <button
-                  key={val}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setSearchFilter({ recordType: val })}
-                  className={`inline-flex items-center gap-1 rounded-xl px-3 py-1 text-xs font-bold tabular-nums transition-colors ${
-                    active
-                      ? 'bg-velvet text-white'
-                      : 'text-secondary hover:bg-elevated hover:text-primary'
-                  }`}
-                >
-                  {val === 'ticket_only' && <Ticket className="h-3 w-3" />}
-                  <span>{label}</span>
-                </button>
-              );
-            })}
+        {/* 기록 유형 3분할 칩 + 날짜 미확정 빠른 토글 (티켓 기록 또는 미확정 기록 존재 시 노출) */}
+        {(recordCounts.ticketOnly > 0 ||
+          searchFilter.recordType !== 'all' ||
+          dateUncertainCount > 0 ||
+          searchFilter.dateUncertainOnly) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {(recordCounts.ticketOnly > 0 || searchFilter.recordType !== 'all') && (
+              <div
+                role="group"
+                aria-label="기록 유형 필터"
+                className="inline-flex flex-wrap items-center gap-1 rounded-2xl border border-subtle bg-surface p-1 shadow-card"
+              >
+                {(
+                  [
+                    ['all', `전체 ${recordCounts.total}`],
+                    ['with_review', `후기만 ${recordCounts.withReview}`],
+                    ['ticket_only', `티켓 기록 ${recordCounts.ticketOnly}`],
+                  ] as Array<[RecordTypeFilter, string]>
+                ).map(([val, label]) => {
+                  const active = searchFilter.recordType === val;
+                  return (
+                    <button
+                      key={val}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setSearchFilter({ recordType: val })}
+                      className={`inline-flex items-center gap-1 rounded-xl px-3 py-1 text-xs font-bold tabular-nums transition-colors ${
+                        active
+                          ? 'bg-velvet text-white'
+                          : 'text-secondary hover:bg-elevated hover:text-primary'
+                      }`}
+                    >
+                      {val === 'ticket_only' && <Ticket className="h-3 w-3" />}
+                      <span>{label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {(dateUncertainCount > 0 || searchFilter.dateUncertainOnly) && (
+              <button
+                type="button"
+                aria-pressed={searchFilter.dateUncertainOnly}
+                onClick={() =>
+                  setSearchFilter({ dateUncertainOnly: !searchFilter.dateUncertainOnly })
+                }
+                className={`inline-flex items-center gap-1.5 rounded-2xl border px-3 py-1.5 text-xs font-bold tabular-nums shadow-card transition-colors ${
+                  searchFilter.dateUncertainOnly
+                    ? 'border-status-warn bg-status-warn text-white'
+                    : 'border-status-warn/35 bg-surface text-status-warn hover:bg-status-warn/10'
+                }`}
+              >
+                <CalendarClock className="h-3.5 w-3.5" />
+                <span>날짜 미확정 {dateUncertainCount}</span>
+              </button>
+            )}
           </div>
         )}
 
@@ -541,6 +586,7 @@ export function ReviewsPage() {
           searchFilter.recommendation !== 'all' ||
           searchFilter.rewatchOnly ||
           searchFilter.missingPhotosOnly ||
+          searchFilter.dateUncertainOnly ||
           searchFilter.sortBy !== 'date_desc') && (
           <div className="flex flex-wrap items-center gap-1.5">
             {searchFilter.recordType !== 'all' && (
@@ -644,6 +690,17 @@ export function ReviewsPage() {
               >
                 <Camera className="h-3.5 w-3.5" />
                 <span>사진 없는 후기만 ({missingPhotoCount})</span>
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+            {searchFilter.dateUncertainOnly && (
+              <button
+                type="button"
+                onClick={() => setSearchFilter({ dateUncertainOnly: false })}
+                className="inline-flex items-center gap-1 rounded-full border border-status-warn/40 bg-status-warn/15 px-3 py-1 text-xs font-bold text-status-warn hover:bg-status-warn/25"
+              >
+                <CalendarClock className="h-3.5 w-3.5" />
+                <span>날짜 미확정만 ({dateUncertainCount})</span>
                 <X className="h-3.5 w-3.5" />
               </button>
             )}
@@ -759,6 +816,16 @@ export function ReviewsPage() {
                 type="checkbox"
                 checked={searchFilter.missingPhotosOnly}
                 onChange={(e) => setSearchFilter({ missingPhotosOnly: e.target.checked })}
+                className="h-4 w-4 shrink-0 accent-velvet"
+              />
+            </label>
+
+            <label className="flex w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-xl border border-subtle bg-elevated/60 px-3 py-2 text-xs font-semibold text-primary">
+              <span className="truncate">날짜 미확정만 보기</span>
+              <input
+                type="checkbox"
+                checked={searchFilter.dateUncertainOnly}
+                onChange={(e) => setSearchFilter({ dateUncertainOnly: e.target.checked })}
                 className="h-4 w-4 shrink-0 accent-velvet"
               />
             </label>
@@ -1029,7 +1096,7 @@ export function ReviewsPage() {
         title="관극 후기 삭제"
         message={
           deleteTarget
-            ? `‘${deleteTarget.title}’ (${deleteTarget.watchedDate}) 후기를 삭제할까요?\n삭제된 기록은 최근 백업 스냅샷에서 복원할 수 있습니다.`
+            ? `‘${deleteTarget.title}’ (${deleteTarget.dateUncertain ? deleteTarget.performancePeriod || deleteTarget.watchedDate || '날짜 미확정' : deleteTarget.watchedDate}) 후기를 삭제할까요?\n삭제된 기록은 최근 백업 스냅샷에서 복원할 수 있습니다.`
             : ''
         }
         confirmLabel="삭제하기"

@@ -150,16 +150,19 @@ interface FieldEntry {
 }
 
 function getReviewFields(review: TheaterReview): FieldEntry[] {
-  const ticketParts = review.ticket
-    ? [
-        review.ticket.seatGrade,
-        review.ticket.seat,
-        review.ticket.discountType,
-        review.ticket.bookingChannel,
-        review.ticket.production,
-        ...(review.ticket.cast ?? []),
-      ].filter((v): v is string => Boolean(v && v.trim()))
-    : [];
+  const ticketParts = [
+    ...(review.ticket
+      ? [
+          review.ticket.seatGrade,
+          review.ticket.seat,
+          review.ticket.discountType,
+          review.ticket.bookingChannel,
+          review.ticket.production,
+          ...(review.ticket.cast ?? []),
+        ]
+      : []),
+    review.performancePeriod,
+  ].filter((v): v is string => Boolean(v && v.trim()));
 
   const entries: Array<{ key: SearchFieldKey; raw: string }> = [
     { key: 'title', raw: review.title },

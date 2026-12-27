@@ -40,6 +40,8 @@ function makeReview(overrides: Partial<TheaterReview> = {}): TheaterReview {
     id: overrides.id ?? 'rev-1',
     title: overrides.title ?? '조씨 고아, 복수의 씨앗',
     watchedDate: overrides.watchedDate ?? '2025-04-12',
+    dateUncertain: overrides.dateUncertain,
+    performancePeriod: overrides.performancePeriod,
     personalCode: overrides.personalCode ?? '12',
     showTime: overrides.showTime ?? '19:30',
     runtimeMin: overrides.runtimeMin ?? null,
@@ -70,6 +72,8 @@ function makeTicketOnlyReview(overrides: Partial<TheaterReview> = {}): TheaterRe
     id: overrides.id ?? 'ticket-rev-1',
     title: overrides.title ?? '햄릿',
     watchedDate: overrides.watchedDate ?? '2023-05-10',
+    dateUncertain: overrides.dateUncertain,
+    performancePeriod: overrides.performancePeriod,
     personalCode: overrides.personalCode ?? '',
     showTime: overrides.showTime ?? '19:30',
     runtimeMin: overrides.runtimeMin ?? null,
@@ -536,5 +540,125 @@ describe('티켓 기록 스키마 · 병합 · 번들 체크포인트 · 검색 
       expect(sel.className).toContain('min-w-0');
       expect(sel.className).toContain('max-w-full');
     }
+  });
+
+  it('Plan A: dateUncertain 기록은 빈 watchedDate를 허용하고 월/요일/시간대 통계를 왜곡하지 않는다', () => {
+    // 1. 일반 기록은 빈 watchedDate 거부
+    expect(() =>
+      parseTheaterReview({
+        ...makeReview({ id: 'strict-empty-date' }),
+        watchedDate: '',
+        dateUncertain: false,
+      }),
+    ).toThrow(/관람일/);
+
+    // 2. dateUncertain: true 기록은 공연 시작일 또는 빈 watchedDate 모두 허용
+    const withRunStart = makeReview({
+      id: 'uncertain-run',
+      title: '2010 야메의사',
+      watchedDate: '2010-08-19',
+      dateUncertain: true,
+      performancePeriod: '2010.08.19 ~ 2010.09.12',
+      showTime: '',
+      venue: '선돌극장',
+      critique: { directionAndScript: '', acting: '', stagecraft: '' },
+      recommendationStatus: 'unspecified',
+    });
+    const yearUnknown = makeReview({
+      id: 'uncertain-nodate',
+      title: '더라인',
+      watchedDate: '',
+      dateUncertain: true,
+      performancePeriod: '기간 미상',
+      showTime: '',
+      venue: '설치극장 정미소',
+      critique: { directionAndScript: '', acting: '', stagecraft: '' },
+      recommendationStatus: 'unspecified',
+    });
+    const confirmed = makeReview({
+      id: 'confirmed-normal',
+      title: '확정 공연',
+      watchedDate: '2026-04-10', // 금요일
+      showTime: '19:30',
+      venue: '선돌극장',
+    });
+
+    const stats = computeArchiveStats([confirmed, withRunStart, yearUnknown]);
+    expect(stats.totalReviews).toBe(3);
+    expect(stats.uniqueTitles).toBe(3);
+    // 연도 추이에는 연도가 확인된 2건만 집계 (빈 연도 막대 미생성)
+    expect(stats.yearlyCounts).toEqual([
+      { year: '2010', count: 1 },
+      { year: '2026', count: 1 },
+    ]);
+    // 월별·요일별·시간대 통계는 확정 기록 1건만 집계 (dateUncertain 2건 제외)
+    expect(stats.monthlyCounts.reduce((acc, m) => acc + m.count, 0)).toBe(1);
+    expect(stats.monthlyCounts[3].count).toBe(1); // 4월
+    expect(stats.weekdayCounts.reduce((acc, w) => acc + w.count, 0)).toBe(1);
+    expect(stats.timeSlotCounts).toEqual({ matinee: 0, evening: 1, other: 0 });
+  });
+
+  it('Plan A: ReviewsPage 날짜 미확정 필터·배지·공연기간 표시 및 ComposePage에서 날짜 확정 전환이 동작한다', async () => {
+    const user = userEvent.setup();
+    const db = createEmptyTheaterDatabase();
+    db.reviews = [
+      makeReview({
+        id: 'confirmed-1',
+        title: '확정 연극',
+        watchedDate: '2026-04-10',
+        venue: '명동예술극장',
+      }),
+      makeReview({
+        id: 'uncertain-1',
+        title: '기간만 아는 연극',
+        watchedDate: '2010-08-19',
+        dateUncertain: true,
+        performancePeriod: '2010.08.19 ~ 2010.09.12',
+        personalCode: '',
+        showTime: '',
+        venue: '선돌극장',
+        critique: { directionAndScript: '', acting: '', stagecraft: '' },
+        recommendationStatus: 'unspecified',
+        ticket: { seat: 'B-05' },
+      }),
+    ];
+    await useTheaterStore.getState().startLocalTestMode(db);
+
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <Routes>
+          <Route path="/" element={<ReviewsPage />} />
+          <Route path="/compose" element={<ComposePage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    // 카드에 공연기간과 날짜 미확정 배지가 표시되고, 빠른 토글로 미확정 항목만 필터링
+    expect(screen.getByText('2010.08.19 ~ 2010.09.12')).toBeInTheDocument();
+    const uncertainBtn = screen.getByRole('button', { name: /날짜 미확정 1/ });
+    await user.click(uncertainBtn);
+    expect(screen.getByText('기간만 아는 연극')).toBeInTheDocument();
+    expect(screen.queryByText('확정 연극')).not.toBeInTheDocument();
+
+    // 상세 시트에서 '날짜 입력하기' CTA로 편집 진입 -> 날짜 입력 + 미확정 체크 해제 -> 확정 저장
+    await user.click(screen.getByRole('button', { name: '기간만 아는 연극' }));
+    await user.click(screen.getByRole('button', { name: '날짜 입력하기' }));
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/관람일 미확정/)).toBeChecked();
+    });
+    expect(screen.getByLabelText(/공연기간 참고/)).toHaveValue('2010.08.19 ~ 2010.09.12');
+
+    const dateInput = screen.getByLabelText(/2-a\. 관람일/);
+    await user.clear(dateInput);
+    await user.type(dateInput, '2010-08-25');
+    await user.click(screen.getByLabelText(/관람일 미확정/));
+    await user.click(screen.getAllByRole('button', { name: /^저장$/ })[0]);
+
+    await waitFor(() => {
+      const updated = useTheaterStore.getState().db?.reviews.find((r) => r.id === 'uncertain-1');
+      expect(updated?.watchedDate).toBe('2010-08-25');
+      expect(updated?.dateUncertain).toBeUndefined();
+    });
   });
 });

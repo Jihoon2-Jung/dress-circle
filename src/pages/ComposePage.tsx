@@ -96,6 +96,8 @@ function createEmptyDraft(): ComposeDraftPayload {
   return {
     title: '',
     watchedDate: todayIsoDate(),
+    dateUncertain: false,
+    performancePeriod: '',
     personalCode: '',
     showTime: '19:30',
     runtimeMin: '',
@@ -120,6 +122,8 @@ function reviewToDraft(review: TheaterReview): ComposeDraftPayload {
   return {
     title: review.title,
     watchedDate: review.watchedDate,
+    dateUncertain: Boolean(review.dateUncertain),
+    performancePeriod: review.performancePeriod ?? '',
     personalCode: review.personalCode,
     showTime: review.showTime,
     runtimeMin: review.runtimeMin ? String(review.runtimeMin) : '',
@@ -144,6 +148,8 @@ function cloudDraftToComposePayload(draft: TheaterDraft): ComposeDraftPayload {
   return {
     title: draft.title,
     watchedDate: draft.watchedDate,
+    dateUncertain: Boolean(draft.dateUncertain),
+    performancePeriod: draft.performancePeriod ?? '',
     personalCode: draft.personalCode,
     showTime: draft.showTime,
     runtimeMin: draft.runtimeMin ? String(draft.runtimeMin) : '',
@@ -168,6 +174,8 @@ function hasAnyDraftContent(draft: ComposeDraftPayload): boolean {
   return Boolean(
     draft.title.trim() ||
       draft.venue.trim() ||
+      draft.dateUncertain ||
+      (draft.performancePeriod ?? '').trim() ||
       draft.personalCode.trim() ||
       draft.runtimeMin.trim() ||
       draft.selectionReason.trim() ||
@@ -480,7 +488,17 @@ export function ComposePage() {
       reportValidationFailure('1. 연극 제목을 입력해 주세요.', 'review-title');
       return null;
     }
-    if (!isValidCalendarDate(draft.watchedDate.trim())) {
+    const watchedDateTrimmed = draft.watchedDate.trim();
+    const isDateUncertain = Boolean(draft.dateUncertain);
+    if (isDateUncertain) {
+      if (watchedDateTrimmed && !isValidCalendarDate(watchedDateTrimmed)) {
+        reportValidationFailure(
+          '2-a. 관람일을 입력한 경우 실제 달력에 존재하는 YYYY-MM-DD 형식이어야 합니다.',
+          'review-date',
+        );
+        return null;
+      }
+    } else if (!isValidCalendarDate(watchedDateTrimmed)) {
       reportValidationFailure(
         '2-a. 관람일은 실제 달력에 존재하는 YYYY-MM-DD 형식이어야 합니다.',
         'review-date',
@@ -509,9 +527,13 @@ export function ComposePage() {
     const parsedTicket = parseTicketDraftForSave();
     if (!parsedTicket.ok) return null;
 
+    const performancePeriodTrimmed = (draft.performancePeriod ?? '').trim();
+
     return {
       title: draft.title,
-      watchedDate: draft.watchedDate,
+      watchedDate: watchedDateTrimmed,
+      dateUncertain: isDateUncertain ? true : undefined,
+      performancePeriod: performancePeriodTrimmed || undefined,
       personalCode: draft.personalCode,
       showTime: draft.showTime,
       runtimeMin,
@@ -561,9 +583,13 @@ export function ComposePage() {
     const parsedTicket = parseTicketDraftForSave();
     if (!parsedTicket.ok) return null;
 
+    const performancePeriodTrimmed = (draft.performancePeriod ?? '').trim();
+
     return {
       title: draft.title,
       watchedDate: watchedDateTrimmed,
+      dateUncertain: draft.dateUncertain ? true : undefined,
+      performancePeriod: performancePeriodTrimmed || undefined,
       personalCode: draft.personalCode,
       showTime: draft.showTime,
       runtimeMin,

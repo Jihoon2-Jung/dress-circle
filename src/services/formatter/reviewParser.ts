@@ -56,6 +56,8 @@ const VALID_REC_STATUSES = new Set<RecommendationStatus>([
 const FIELD_LABELS: Record<keyof ComposeDraftPayload, string> = {
   title: '연극 제목',
   watchedDate: '관람일',
+  dateUncertain: '관람일 미확정',
+  performancePeriod: '공연기간 참고',
   personalCode: '개인코드',
   showTime: '시작시간',
   runtimeMin: '런타임',
@@ -188,6 +190,14 @@ function parseJsonObjectToPatch(
     } else {
       warnings.push(`관람일('${dateRaw}') 형식이 올바르지 않아 기존 값을 유지합니다.`);
     }
+  }
+
+  if (typeof obj.dateUncertain === 'boolean') {
+    patch.dateUncertain = obj.dateUncertain;
+  }
+  const performancePeriod = str('performancePeriod');
+  if (performancePeriod !== undefined) {
+    patch.performancePeriod = performancePeriod;
   }
 
   if (typeof obj.personalCode === 'string' || typeof obj.personalCode === 'number') {

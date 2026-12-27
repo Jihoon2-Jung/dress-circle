@@ -42,7 +42,9 @@ export interface TicketRecord {
 export interface TheaterReview {
   id: string; // UUID v4
   title: string; // 1. 연극 제목 (필수)
-  watchedDate: string; // 2-a. 관람일 'YYYY-MM-DD' (실달력 검증)
+  watchedDate: string; // 2-a. 관람일 'YYYY-MM-DD' (실달력 검증; dateUncertain === true일 때 '' 허용)
+  dateUncertain?: boolean; // 관람일 미확정 플래그 (true 시 월/요일/시간대 통계 제외 · 전용 배지/필터 지원)
+  performancePeriod?: string; // 파악된 공연기간 참고 원문 (예: '2010.08.19 ~ 2010.09.12', '2009년 오픈런')
   personalCode: string; // 2-b. 개인코드 (불투명 문자열: '1', '12', '2.9', '2-1' 등 원형 보존)
   showTime: string; // 2-c. 공연 시작 시간 (예: '19:00', '15:00, 19:00')
   runtimeMin?: number | null; // 선택: 런타임(분)
@@ -72,6 +74,8 @@ export interface TheaterDraft {
   id: string; // UUID v4
   title: string; // 미완성 임시저장 허용 (빈 문자열 가능)
   watchedDate: string; // '' 또는 실달력 'YYYY-MM-DD'
+  dateUncertain?: boolean;
+  performancePeriod?: string;
   personalCode: string; // 불투명 문자열 원형 보존
   showTime: string;
   runtimeMin?: number | null;
@@ -110,7 +114,7 @@ export interface TheaterDatabase {
 
 ### 1.2 Zod 검증 불변식 (`src/types/validation.ts`) & 도메인 헬퍼 (`src/types/reviewHelpers.ts`)
 * `title`, `venue`는 정식 후기(`TheaterReview`)에서 공백 제외 1자 이상 필수. 임시저장(`TheaterDraft`)에서는 미완성 빈 문자열을 허용해 `reviews[]`(검색·아카이브 통계·N차·임베딩·사진 누락 집계)와 완전히 격리한다.
-* `watchedDate`는 `YYYY-MM-DD` 형식 및 실제 달력 유효성(`2026-02-30` 거부) 검증 (`TheaterDraft`에서는 빈 문자열 `''`도 허용하되 입력 시 동일하게 실달력 검증).
+* `watchedDate`는 `YYYY-MM-DD` 형식 및 실제 달력 유효성(`2026-02-30` 거부) 검증 (`dateUncertain === true`인 미확정 티켓 기록 및 `TheaterDraft`에서는 빈 문자열 `''`도 허용하되, 입력 시 동일하게 실달력 검증). `dateUncertain === true` 기록은 월별·요일별·시간대 통계 및 중복 날짜+작품 자동 병합·경고에서 자동 제외되며, 연도가 확인된 `watchedDate` 보유 건만 연도별 추이에 집계된다.
 * `personalCode`는 절대 정수 변환/트림 변조하지 않으며 빈 문자열도 허용하되 문자열 원형 보존.
 * **별점 필드 금지:** `rating`/`score`/`stars`/`starRating`/`grade` 필드를 스키마에 정의하지 않으며 `TheaterReview`, `TheaterDraft`, `TicketRecord` 모두에서 차단한다.
 * **`ticket` 검증 및 정규화:** `ticket.price`는 `0 ~ 10,000,000` 정수(무료·초대권 `0` 허용), `ticket.photoFileIds`는 최대 5장, `ticket.cast`는 최대 40명(중복 제거), 모든 하위 필드가 비어 있는 `ticket` 객체는 자동으로 `undefined`로 축약된다. `ticket: null` 입력도 안전하게 `undefined`로 수용한다.

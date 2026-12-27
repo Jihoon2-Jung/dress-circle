@@ -1,4 +1,5 @@
 import {
+  CalendarClock,
   Camera,
   Check,
   ClipboardCopy,
@@ -165,6 +166,20 @@ export function ReviewCard({
               >
                 <Ticket className="h-3 w-3" />
                 티켓
+              </span>
+            )}
+
+            {review.dateUncertain && (
+              <span
+                className="inline-flex items-center gap-1 rounded-full bg-status-warn/15 px-2 py-0.5 text-[11px] font-semibold text-status-warn"
+                title={
+                  review.performancePeriod
+                    ? `관람일 미확정 (공연기간: ${review.performancePeriod})`
+                    : '정확한 관람일이 아직 확정되지 않은 기록입니다'
+                }
+              >
+                <CalendarClock className="h-3 w-3" />
+                날짜 미확정
               </span>
             )}
 

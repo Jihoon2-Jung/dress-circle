@@ -378,7 +378,7 @@ export function ReviewEditor({
         <div className="grid grid-cols-12 gap-3 sm:grid-cols-4">
           <div className="col-span-7 min-w-0 space-y-1.5 sm:col-span-1">
             <label htmlFor="review-date" className="block text-xs font-bold text-primary">
-              2-a. 관람일<span className="ml-0.5 text-velvet">*</span>
+              2-a. 관람일{!draft.dateUncertain && <span className="ml-0.5 text-velvet">*</span>}
             </label>
             <input
               id="review-date"
@@ -433,6 +433,46 @@ export function ReviewEditor({
               className="h-[46px] w-full min-w-0 rounded-xl border border-subtle bg-elevated/60 px-3 py-2.5 text-base tabular-nums text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none sm:h-[42px] sm:text-sm"
             />
           </div>
+        </div>
+
+        {/* 관람일 미확정 토글 & 공연기간 참고 입력 */}
+        <div className="rounded-xl border border-subtle bg-elevated/40 px-3.5 py-2.5 space-y-2">
+          <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-semibold text-primary">
+            <span className="flex flex-col gap-0.5">
+              <span>관람일 미확정 (공연기간 기준 임시 보관)</span>
+              <span className="text-[11px] font-normal text-secondary">
+                {draft.dateUncertain
+                  ? '정확한 날짜를 알게 되면 위 관람일을 입력하고 이 체크를 해제해 확정하세요.'
+                  : '월별·요일별 통계 왜곡 없이 티켓 기록을 먼저 저장할 때 켜세요.'}
+              </span>
+            </span>
+            <input
+              id="review-date-uncertain"
+              type="checkbox"
+              checked={Boolean(draft.dateUncertain)}
+              onChange={(e) => setField('dateUncertain', e.target.checked)}
+              className="h-4 w-4 shrink-0 accent-velvet"
+            />
+          </label>
+
+          {(draft.dateUncertain || (draft.performancePeriod ?? '').trim().length > 0) && (
+            <div className="space-y-1">
+              <label
+                htmlFor="review-performance-period"
+                className="block text-[11px] font-bold text-secondary"
+              >
+                공연기간 참고 (선택 · 카드/상세 표시용)
+              </label>
+              <input
+                id="review-performance-period"
+                type="text"
+                value={draft.performancePeriod ?? ''}
+                onChange={(e) => setField('performancePeriod', e.target.value)}
+                placeholder="예: 2010.08.19 ~ 2010.09.12, 2009년 오픈런"
+                className="w-full rounded-xl border border-subtle bg-surface px-3 py-2 text-base text-primary placeholder:text-muted focus:border-velvet focus:outline-none sm:text-xs"
+              />
+            </div>
+          )}
         </div>
 
         {/* 3. 공연장명 */}

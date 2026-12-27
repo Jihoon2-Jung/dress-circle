@@ -69,7 +69,12 @@ export function formatReviewForInstagram(review: InstagramFormattableReview): st
       ? ` (${Math.round(review.runtimeMin)}분)`
       : '';
 
-  const dateCodePart = personalCode.length > 0 ? `${compactDate}-${personalCode}` : compactDate;
+  const dateCodePart =
+    compactDate.length > 0
+      ? personalCode.length > 0
+        ? `${compactDate}-${personalCode}`
+        : compactDate
+      : personalCode;
   const timePart = showTime.length > 0 ? ` ${showTime}` : '';
   const scheduleLine = `${dateCodePart}${timePart}${runtimeSuffix}`.trim();
 
@@ -180,10 +185,20 @@ export function getInstagramLengthStatus(text: string): InstagramLengthStatus {
  * UI 표시용 날짜/개인코드/시간 포맷터 (화면 마스킹 토글 지원, DB/인스타 복사 원문은 변경하지 않음)
  */
 export function formatDisplayWatchMeta(
-  review: Pick<TheaterReview, 'watchedDate' | 'personalCode' | 'showTime' | 'runtimeMin'>,
+  review: Pick<
+    TheaterReview,
+    'watchedDate' | 'dateUncertain' | 'performancePeriod' | 'personalCode' | 'showTime' | 'runtimeMin'
+  >,
   maskPersonalCode: boolean,
 ): string {
-  const parts: string[] = [review.watchedDate];
+  const datePart = review.dateUncertain
+    ? review.performancePeriod?.trim() ||
+      (review.watchedDate ? `${review.watchedDate} (추정)` : '관람일 미확정')
+    : review.watchedDate;
+  const parts: string[] = [];
+  if (datePart) {
+    parts.push(datePart);
+  }
   if (review.personalCode.length > 0) {
     parts.push(`(${maskPersonalCode ? '••' : review.personalCode})`);
   }
