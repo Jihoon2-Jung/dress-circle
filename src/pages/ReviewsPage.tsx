@@ -221,13 +221,14 @@ export function ReviewsPage() {
   );
 
   const filterOptions = useMemo(() => {
-    const years = Array.from(
-      new Set(
-        reviews
-          .map((r) => r.watchedDate.slice(0, 4))
-          .filter((y) => /^\d{4}$/.test(y)),
-      ),
-    ).sort((a, b) => b.localeCompare(a));
+    const yearCounts: Record<string, number> = {};
+    for (const r of reviews) {
+      const y = r.watchedDate.slice(0, 4);
+      if (/^\d{4}$/.test(y)) {
+        yearCounts[y] = (yearCounts[y] ?? 0) + 1;
+      }
+    }
+    const years = Object.keys(yearCounts).sort((a, b) => b.localeCompare(a));
     const venues = buildNormalizedVenueList(reviews).map((v) => v.label);
     const entityCounts = new Map<string, { label: string; count: number }>();
     for (const r of reviews) {
@@ -246,7 +247,7 @@ export function ReviewsPage() {
       .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'ko'))
       .map((item) => item.label);
 
-    return { years, venues, entities };
+    return { years, yearCounts, venues, entities };
   }, [reviews]);
 
   const hasActiveFilters =
@@ -459,62 +460,102 @@ export function ReviewsPage() {
           semanticError={semanticState.error}
         />
 
-        {/* 연도 빠른 칩 + 상세 필터 토글 */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setSearchFilter({ year: 'all' })}
-              className={`rounded-full px-3 py-1 text-xs font-bold transition-colors ${
-                searchFilter.year === 'all'
-                  ? 'bg-velvet text-white'
-                  : 'border border-subtle bg-surface text-secondary hover:text-primary'
-              }`}
-            >
-              전체
-            </button>
-            {filterOptions.years.map((year) => (
-              <button
-                key={year}
-                type="button"
-                onClick={() => setSearchFilter({ year })}
-                className={`rounded-full px-3 py-1 text-xs font-bold tabular-nums transition-colors ${
-                  searchFilter.year === year
-                    ? 'bg-velvet text-white'
-                    : 'border border-subtle bg-surface text-secondary hover:text-primary'
-                }`}
-              >
-                {year}
-              </button>
-            ))}
-          </div>
+        {/* 연도 빠른 칩(최대 2년 + 이전 연도 선택) + 상세 필터 토글 */}
+        {(() => {
+          const compactYears = filterOptions.years.length > 4;
+          const quickYears = compactYears ? filterOptions.years.slice(0, 2) : filterOptions.years;
+          const olderYears = compactYears ? filterOptions.years.slice(2) : [];
+          const selectedOlderYear = olderYears.includes(searchFilter.year)
+            ? searchFilter.year
+            : '';
 
-          <div className="flex items-center gap-1.5">
-            {(hasActiveFilters || searchFilter.query) && (
-              <button
-                type="button"
-                onClick={resetSearchFilter}
-                className="inline-flex items-center gap-1 rounded-xl border border-subtle bg-elevated px-2.5 py-1.5 text-xs font-semibold text-secondary hover:text-primary"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                초기화
-              </button>
-            )}
+          return (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setSearchFilter({ year: 'all' })}
+                  className={`rounded-full px-3 py-1 text-xs font-bold transition-colors ${
+                    searchFilter.year === 'all'
+                      ? 'bg-velvet text-white'
+                      : 'border border-subtle bg-surface text-secondary hover:text-primary'
+                  }`}
+                >
+                  전체
+                </button>
+                {quickYears.map((year) => (
+                  <button
+                    key={year}
+                    type="button"
+                    onClick={() => setSearchFilter({ year })}
+                    className={`rounded-full px-2.5 py-1 text-xs font-bold tabular-nums transition-colors sm:px-3 ${
+                      searchFilter.year === year
+                        ? 'bg-velvet text-white'
+                        : 'border border-subtle bg-surface text-secondary hover:text-primary'
+                    }`}
+                  >
+                    {year}
+                  </button>
+                ))}
+                {olderYears.length > 0 && (
+                  <div className="relative inline-flex max-w-full items-center">
+                    <select
+                      aria-label="이전 연도 선택"
+                      value={selectedOlderYear}
+                      onChange={(e) => setSearchFilter({ year: e.target.value || 'all' })}
+                      className={`max-w-full cursor-pointer appearance-none rounded-full border py-1 pl-2.5 pr-6 text-xs font-bold tabular-nums transition-colors focus:border-velvet focus:outline-none sm:pl-3 sm:pr-7 ${
+                        selectedOlderYear
+                          ? 'border-velvet bg-velvet text-white'
+                          : 'border-subtle bg-surface text-secondary hover:text-primary'
+                      }`}
+                    >
+                      <option value="" className="bg-surface text-primary">
+                        이전 연도
+                      </option>
+                      {olderYears.map((year) => (
+                        <option key={year} value={year} className="bg-surface text-primary">
+                          {year}년 ({filterOptions.yearCounts[year] ?? 0}편)
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute right-2 h-3.5 w-3.5 ${
+                        selectedOlderYear ? 'text-white' : 'text-secondary'
+                      }`}
+                    />
+                  </div>
+                )}
+              </div>
 
-            <button
-              type="button"
-              onClick={() => setFiltersExpanded((v) => !v)}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
-                filtersExpanded || hasActiveFilters
-                  ? 'border-velvet/40 bg-velvet/10 text-velvet'
-                  : 'border-subtle bg-surface text-secondary hover:text-primary'
-              }`}
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-              필터 · 정렬
-            </button>
-          </div>
-        </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                {(hasActiveFilters || searchFilter.query) && (
+                  <button
+                    type="button"
+                    onClick={resetSearchFilter}
+                    className="inline-flex items-center gap-1 rounded-xl border border-subtle bg-elevated px-2.5 py-1.5 text-xs font-semibold text-secondary hover:text-primary"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    초기화
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setFiltersExpanded((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
+                    filtersExpanded || hasActiveFilters
+                      ? 'border-velvet/40 bg-velvet/10 text-velvet'
+                      : 'border-subtle bg-surface text-secondary hover:text-primary'
+                  }`}
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                  필터 · 정렬
+                </button>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* 기록 유형 3분할 칩 + 날짜 미확정 빠른 토글 (티켓 기록 또는 미확정 기록 존재 시 노출) */}
         {(recordCounts.ticketOnly > 0 ||

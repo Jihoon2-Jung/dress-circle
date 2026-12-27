@@ -676,4 +676,38 @@ describe('티켓 기록 스키마 · 병합 · 번들 체크포인트 · 검색 
       expect(updated?.dateHint).toContain('시간표: 평일 8시');
     });
   });
+
+  it('연도가 5개 이상이면 최근 2년만 빠른 칩으로 두고 이전 연도는 드롭다운(편수 포함)으로 압축한다', async () => {
+    const user = userEvent.setup();
+    const db = createEmptyTheaterDatabase();
+    db.reviews = [
+      makeReview({ id: 'y-2026', title: '2026년 공연', watchedDate: '2026-03-01' }),
+      makeReview({ id: 'y-2025', title: '2025년 공연', watchedDate: '2025-05-01' }),
+      makeReview({ id: 'y-2024', title: '2024년 공연', watchedDate: '2024-06-01' }),
+      makeReview({ id: 'y-2015', title: '2015년 공연', watchedDate: '2015-07-01' }),
+      makeReview({ id: 'y-2010-a', title: '2010년 공연 A', watchedDate: '2010-08-01' }),
+      makeReview({ id: 'y-2010-b', title: '2010년 공연 B', watchedDate: '2010-09-01' }),
+    ];
+    await useTheaterStore.getState().startLocalTestMode(db);
+
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <ReviewsPage />
+      </MemoryRouter>,
+    );
+
+    // 최근 2년(2026, 2025)만 빠른 칩으로 노출되고, 2010은 칩 대신 이전 연도 드롭다운에 위치
+    expect(screen.getByRole('button', { name: '2026' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '2025' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '2010' })).not.toBeInTheDocument();
+
+    const olderSelect = screen.getByLabelText('이전 연도 선택');
+    expect(within(olderSelect).getByRole('option', { name: '2010년 (2편)' })).toBeInTheDocument();
+    expect(within(olderSelect).getByRole('option', { name: '2024년 (1편)' })).toBeInTheDocument();
+
+    await user.selectOptions(olderSelect, '2010');
+    expect(screen.getByText('2010년 공연 A')).toBeInTheDocument();
+    expect(screen.getByText('2010년 공연 B')).toBeInTheDocument();
+    expect(screen.queryByText('2026년 공연')).not.toBeInTheDocument();
+  });
 });

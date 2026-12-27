@@ -5,7 +5,7 @@
 > - **2부 (데이터·포맷터·검색·Workers AI·이관·마일스톤):** [SPEC_2_DATA_EXEC.md](./SPEC_2_DATA_EXEC.md)
 > - **모바일 마스터 계획 (iOS 중심):** [MOBILE_IMPLEMENTATION_PLAN.md](./MOBILE_IMPLEMENTATION_PLAN.md)
 > - **iOS 개발 작업지시서:** [SPEC_MOBILE_IOS.md](./SPEC_MOBILE_IOS.md)
-> - **현재 상태:** **M1~M4 앱 전체 · M5 이관 완료 · M6 GitHub Pages 배포 완료 + UX/통계 고도화 · 웹앱 전수 감사 안정화 패치 15건 · 웹 GIS 1시간 단기 토큰 캐시 + 모바일 iOS 전환 Phase 1~4(M1~M3 전체) + 실기기 UI 피드백 반영 + UX 1~3차 개선 + 실물 티켓 전수 통합 & 대량 등록 파이프라인 + 모바일 `<select>`/아카이브 차트 가로 오버플로 수정 및 `Dress Circle` 브랜드 클릭 메인 리프레시 + 날짜 미확정 티켓 1급 지원(`dateUncertain`/`performancePeriod` 스키마·빈 날짜 허용·월/요일/시간대 통계 보호·`날짜 미확정` 빠른 필터/배지/상세 CTA·편집 토글·설정 정합성 점검 카드) 완료** (`npm run typecheck` 0오류, Vitest 11스위트 105건 + Python unittest 10건 = 총 115건 통과, 웹 PWA + Capacitor 듀얼 빌드 검증 완료)
+> - **현재 상태:** **M1~M4 앱 전체 · M5 이관 완료 · M6 GitHub Pages 배포 완료 + UX/통계 고도화 · 웹앱 전수 감사 안정화 패치 15건 · 웹 GIS 1시간 단기 토큰 캐시 + 모바일 iOS 전환 Phase 1~4(M1~M3 전체) + 실기기 UI 피드백 반영 + UX 1~3차 개선 + 실물 티켓 전수 통합 & 대량 등록 파이프라인 + 모바일 `<select>`/아카이브 차트 가로 오버플로 수정 및 `Dress Circle` 브랜드 클릭 메인 리프레시 + 날짜 미확정 티켓 1급 지원(`dateUncertain`/`performancePeriod`/`dateHint` 스키마·빈 날짜 허용·월/요일/시간대 통계 보호·`날짜 미확정` 빠른 필터/배지/상세 힌트·CTA·편집 토글·설정 정합성 점검 카드) + 웹 PWA SW 자동 갱신 + 다년차 연도 1줄 압축(`전체·최근 2년 + 이전 연도 ▾`) 완료** (`npm run typecheck` 0오류, Vitest 11스위트 106건 + Python unittest 10건 = 총 116건 통과, 웹 PWA + Capacitor 듀얼 빌드 검증 완료)
 
 ---
 
