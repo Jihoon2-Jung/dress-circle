@@ -130,6 +130,7 @@ export interface ReviewInput {
   watchedDate: string;
   dateUncertain?: boolean;
   performancePeriod?: string;
+  dateHint?: string;
   personalCode: string;
   showTime: string;
   runtimeMin?: number | null;

@@ -42,6 +42,7 @@ function makeReview(overrides: Partial<TheaterReview> = {}): TheaterReview {
     watchedDate: overrides.watchedDate ?? '2025-04-12',
     dateUncertain: overrides.dateUncertain,
     performancePeriod: overrides.performancePeriod,
+    dateHint: overrides.dateHint,
     personalCode: overrides.personalCode ?? '12',
     showTime: overrides.showTime ?? '19:30',
     runtimeMin: overrides.runtimeMin ?? null,
@@ -74,6 +75,7 @@ function makeTicketOnlyReview(overrides: Partial<TheaterReview> = {}): TheaterRe
     watchedDate: overrides.watchedDate ?? '2023-05-10',
     dateUncertain: overrides.dateUncertain,
     performancePeriod: overrides.performancePeriod,
+    dateHint: overrides.dateHint,
     personalCode: overrides.personalCode ?? '',
     showTime: overrides.showTime ?? '19:30',
     runtimeMin: overrides.runtimeMin ?? null,
@@ -614,6 +616,7 @@ describe('티켓 기록 스키마 · 병합 · 번들 체크포인트 · 검색 
         watchedDate: '2010-08-19',
         dateUncertain: true,
         performancePeriod: '2010.08.19 ~ 2010.09.12',
+        dateHint: '시간표: 평일 8시 / 토 3·6시\n참고 출처: https://example.com/play',
         personalCode: '',
         showTime: '',
         venue: '선돌극장',
@@ -622,6 +625,8 @@ describe('티켓 기록 스키마 · 병합 · 번들 체크포인트 · 검색 
         ticket: { seat: 'B-05' },
       }),
     ];
+    // dateHint는 인스타 복사 텍스트에 포함되지 않는다
+    expect(formatReviewForInstagram(db.reviews[1])).not.toContain('시간표: 평일 8시');
     await useTheaterStore.getState().startLocalTestMode(db);
 
     render(
@@ -640,14 +645,23 @@ describe('티켓 기록 스키마 · 병합 · 번들 체크포인트 · 검색 
     expect(screen.getByText('기간만 아는 연극')).toBeInTheDocument();
     expect(screen.queryByText('확정 연극')).not.toBeInTheDocument();
 
-    // 상세 시트에서 '날짜 입력하기' CTA로 편집 진입 -> 날짜 입력 + 미확정 체크 해제 -> 확정 저장
+    // 상세 시트에서 날짜 추적 힌트 및 클릭 가능한 링크 확인 후 '날짜 입력하기' CTA로 편집 진입
     await user.click(screen.getByRole('button', { name: '기간만 아는 연극' }));
+    expect(screen.getByText('날짜 추적 힌트')).toBeInTheDocument();
+    expect(screen.getByText(/시간표: 평일 8시/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'https://example.com/play' })).toHaveAttribute(
+      'href',
+      'https://example.com/play',
+    );
     await user.click(screen.getByRole('button', { name: '날짜 입력하기' }));
 
     await waitFor(() => {
       expect(screen.getByLabelText(/관람일 미확정/)).toBeChecked();
     });
     expect(screen.getByLabelText(/공연기간 참고/)).toHaveValue('2010.08.19 ~ 2010.09.12');
+    expect(screen.getByLabelText(/날짜 추적 힌트/)).toHaveValue(
+      '시간표: 평일 8시 / 토 3·6시\n참고 출처: https://example.com/play',
+    );
 
     const dateInput = screen.getByLabelText(/2-a\. 관람일/);
     await user.clear(dateInput);
@@ -659,6 +673,7 @@ describe('티켓 기록 스키마 · 병합 · 번들 체크포인트 · 검색 
       const updated = useTheaterStore.getState().db?.reviews.find((r) => r.id === 'uncertain-1');
       expect(updated?.watchedDate).toBe('2010-08-25');
       expect(updated?.dateUncertain).toBeUndefined();
+      expect(updated?.dateHint).toContain('시간표: 평일 8시');
     });
   });
 });

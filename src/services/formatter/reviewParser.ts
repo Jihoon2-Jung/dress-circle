@@ -58,6 +58,7 @@ const FIELD_LABELS: Record<keyof ComposeDraftPayload, string> = {
   watchedDate: '관람일',
   dateUncertain: '관람일 미확정',
   performancePeriod: '공연기간 참고',
+  dateHint: '날짜 추적 힌트',
   personalCode: '개인코드',
   showTime: '시작시간',
   runtimeMin: '런타임',
@@ -198,6 +199,10 @@ function parseJsonObjectToPatch(
   const performancePeriod = str('performancePeriod');
   if (performancePeriod !== undefined) {
     patch.performancePeriod = performancePeriod;
+  }
+  const dateHint = str('dateHint');
+  if (dateHint !== undefined) {
+    patch.dateHint = dateHint;
   }
 
   if (typeof obj.personalCode === 'string' || typeof obj.personalCode === 'number') {

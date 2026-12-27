@@ -455,22 +455,42 @@ export function ReviewEditor({
             />
           </label>
 
-          {(draft.dateUncertain || (draft.performancePeriod ?? '').trim().length > 0) && (
-            <div className="space-y-1">
-              <label
-                htmlFor="review-performance-period"
-                className="block text-[11px] font-bold text-secondary"
-              >
-                공연기간 참고 (선택 · 카드/상세 표시용)
-              </label>
-              <input
-                id="review-performance-period"
-                type="text"
-                value={draft.performancePeriod ?? ''}
-                onChange={(e) => setField('performancePeriod', e.target.value)}
-                placeholder="예: 2010.08.19 ~ 2010.09.12, 2009년 오픈런"
-                className="w-full rounded-xl border border-subtle bg-surface px-3 py-2 text-base text-primary placeholder:text-muted focus:border-velvet focus:outline-none sm:text-xs"
-              />
+          {(draft.dateUncertain ||
+            (draft.performancePeriod ?? '').trim().length > 0 ||
+            (draft.dateHint ?? '').trim().length > 0) && (
+            <div className="space-y-2.5">
+              <div className="space-y-1">
+                <label
+                  htmlFor="review-performance-period"
+                  className="block text-[11px] font-bold text-secondary"
+                >
+                  공연기간 참고 (선택 · 카드/상세 표시용)
+                </label>
+                <input
+                  id="review-performance-period"
+                  type="text"
+                  value={draft.performancePeriod ?? ''}
+                  onChange={(e) => setField('performancePeriod', e.target.value)}
+                  placeholder="예: 2010.08.19 ~ 2010.09.12, 2009년 오픈런"
+                  className="w-full rounded-xl border border-subtle bg-surface px-3 py-2 text-base text-primary placeholder:text-muted focus:border-velvet focus:outline-none sm:text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <label
+                  htmlFor="review-date-hint"
+                  className="block text-[11px] font-bold text-secondary"
+                >
+                  날짜 추적 힌트 (참고 메모 · 복사 미포함)
+                </label>
+                <textarea
+                  id="review-date-hint"
+                  rows={4}
+                  value={draft.dateHint ?? ''}
+                  onChange={(e) => setField('dateHint', e.target.value)}
+                  placeholder="예: 공연 시간표(평일 8시 / 토 4·7시), 캘린더·메일 추정 후보, 참고 출처 등"
+                  className="w-full resize-y rounded-xl border border-subtle bg-surface px-3 py-2 text-base leading-relaxed text-primary placeholder:text-muted focus:border-velvet focus:outline-none sm:text-xs"
+                />
+              </div>
             </div>
           )}
         </div>

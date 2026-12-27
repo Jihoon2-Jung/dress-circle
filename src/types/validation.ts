@@ -213,6 +213,7 @@ const baseTheaterReviewObjectSchema = z
     watchedDate: optionalWatchedDateSchema.default(''),
     dateUncertain: optionalDateUncertainSchema,
     performancePeriod: optionalNullableShortString(120),
+    dateHint: optionalNullableShortString(2000),
     personalCode: personalCodeSchema.default(''),
     showTime: z
       .string()
@@ -309,6 +310,7 @@ const baseTheaterDraftObjectSchema = z.object({
   watchedDate: optionalWatchedDateSchema.default(''),
   dateUncertain: optionalDateUncertainSchema,
   performancePeriod: optionalNullableShortString(120),
+  dateHint: optionalNullableShortString(2000),
   personalCode: personalCodeSchema.default(''),
   showTime: z
     .string()

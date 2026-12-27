@@ -98,6 +98,7 @@ function createEmptyDraft(): ComposeDraftPayload {
     watchedDate: todayIsoDate(),
     dateUncertain: false,
     performancePeriod: '',
+    dateHint: '',
     personalCode: '',
     showTime: '19:30',
     runtimeMin: '',
@@ -124,6 +125,7 @@ function reviewToDraft(review: TheaterReview): ComposeDraftPayload {
     watchedDate: review.watchedDate,
     dateUncertain: Boolean(review.dateUncertain),
     performancePeriod: review.performancePeriod ?? '',
+    dateHint: review.dateHint ?? '',
     personalCode: review.personalCode,
     showTime: review.showTime,
     runtimeMin: review.runtimeMin ? String(review.runtimeMin) : '',
@@ -150,6 +152,7 @@ function cloudDraftToComposePayload(draft: TheaterDraft): ComposeDraftPayload {
     watchedDate: draft.watchedDate,
     dateUncertain: Boolean(draft.dateUncertain),
     performancePeriod: draft.performancePeriod ?? '',
+    dateHint: draft.dateHint ?? '',
     personalCode: draft.personalCode,
     showTime: draft.showTime,
     runtimeMin: draft.runtimeMin ? String(draft.runtimeMin) : '',
@@ -176,6 +179,7 @@ function hasAnyDraftContent(draft: ComposeDraftPayload): boolean {
       draft.venue.trim() ||
       draft.dateUncertain ||
       (draft.performancePeriod ?? '').trim() ||
+      (draft.dateHint ?? '').trim() ||
       draft.personalCode.trim() ||
       draft.runtimeMin.trim() ||
       draft.selectionReason.trim() ||
@@ -528,12 +532,14 @@ export function ComposePage() {
     if (!parsedTicket.ok) return null;
 
     const performancePeriodTrimmed = (draft.performancePeriod ?? '').trim();
+    const dateHintTrimmed = (draft.dateHint ?? '').trim();
 
     return {
       title: draft.title,
       watchedDate: watchedDateTrimmed,
       dateUncertain: isDateUncertain ? true : undefined,
       performancePeriod: performancePeriodTrimmed || undefined,
+      dateHint: dateHintTrimmed || undefined,
       personalCode: draft.personalCode,
       showTime: draft.showTime,
       runtimeMin,
@@ -584,12 +590,14 @@ export function ComposePage() {
     if (!parsedTicket.ok) return null;
 
     const performancePeriodTrimmed = (draft.performancePeriod ?? '').trim();
+    const dateHintTrimmed = (draft.dateHint ?? '').trim();
 
     return {
       title: draft.title,
       watchedDate: watchedDateTrimmed,
       dateUncertain: draft.dateUncertain ? true : undefined,
       performancePeriod: performancePeriodTrimmed || undefined,
+      dateHint: dateHintTrimmed || undefined,
       personalCode: draft.personalCode,
       showTime: draft.showTime,
       runtimeMin,

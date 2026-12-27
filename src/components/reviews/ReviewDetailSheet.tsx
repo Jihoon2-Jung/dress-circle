@@ -12,7 +12,7 @@ import {
   Ticket,
   Trash2,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BottomSheet } from '@/components/common/BottomSheet';
 import { PhotoLightbox, ReviewPhotoThumb } from '@/components/common/PhotoLightbox';
 import { SortablePhotoGrid } from '@/components/common/SortablePhotoGrid';
@@ -226,27 +226,51 @@ export function ReviewDetailSheet({
         }
       >
         <div className="space-y-5">
-          {/* 관람일 미확정 안내 & 1클릭 날짜 입력 CTA */}
+          {/* 관람일 미확정 안내 · 날짜 추적 힌트 & 1클릭 날짜 입력 CTA */}
           {review.dateUncertain && (
-            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-status-warn/35 bg-status-warn/10 px-4 py-3">
-              <div className="min-w-0 space-y-0.5 text-xs">
-                <div className="inline-flex items-center gap-1.5 font-bold text-status-warn">
-                  <CalendarClock className="h-4 w-4 shrink-0" />
-                  관람일 미확정 기록
+            <div className="rounded-2xl border border-status-warn/35 bg-status-warn/10 px-4 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="min-w-0 space-y-0.5 text-xs">
+                  <div className="inline-flex items-center gap-1.5 font-bold text-status-warn">
+                    <CalendarClock className="h-4 w-4 shrink-0" />
+                    관람일 미확정 기록
+                  </div>
+                  <p className="text-[11px] text-secondary">
+                    {review.performancePeriod
+                      ? `파악된 공연기간: ${review.performancePeriod}`
+                      : '파악된 공연기간 정보가 아직 없습니다.'}
+                  </p>
                 </div>
-                <p className="text-[11px] text-secondary">
-                  {review.performancePeriod
-                    ? `파악된 공연기간: ${review.performancePeriod}`
-                    : '파악된 공연기간 정보가 아직 없습니다.'}
-                </p>
+                <button
+                  type="button"
+                  onClick={() => onEdit(review.id)}
+                  className="shrink-0 rounded-xl bg-status-warn px-3 py-1.5 text-xs font-bold text-white transition-opacity hover:opacity-90"
+                >
+                  날짜 입력하기
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => onEdit(review.id)}
-                className="shrink-0 rounded-xl bg-status-warn px-3 py-1.5 text-xs font-bold text-white transition-opacity hover:opacity-90"
-              >
-                날짜 입력하기
-              </button>
+              {review.dateHint && (
+                <div className="mt-2.5 border-t border-status-warn/20 pt-2.5">
+                  <div className="mb-1 text-[11px] font-bold text-status-warn">날짜 추적 힌트</div>
+                  <p className="whitespace-pre-line break-words text-xs leading-relaxed text-primary/90">
+                    {review.dateHint.split(/(https?:\/\/[^\s,)]+)/g).map((part, idx): ReactNode =>
+                      /^https?:\/\//.test(part) ? (
+                        <a
+                          key={idx}
+                          href={part}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="break-all font-medium text-velvet underline decoration-velvet/40 underline-offset-2 hover:decoration-velvet"
+                        >
+                          {part}
+                        </a>
+                      ) : (
+                        <span key={idx}>{part}</span>
+                      ),
+                    )}
+                  </p>
+                </div>
+              )}
             </div>
           )}
 

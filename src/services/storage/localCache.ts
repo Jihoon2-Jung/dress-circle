@@ -6,7 +6,7 @@ import type {
 } from '@/types/schema';
 import type { BackupSnapshot, StorageMode } from './types';
 
-export const CACHE_SCHEMA_REVISION = 3;
+export const CACHE_SCHEMA_REVISION = 4;
 
 export interface CachedAppState {
   id: 'singleton';
@@ -59,6 +59,7 @@ export interface ComposeDraftPayload {
   watchedDate: string;
   dateUncertain?: boolean;
   performancePeriod?: string;
+  dateHint?: string;
   personalCode: string;
   showTime: string;
   runtimeMin: string;

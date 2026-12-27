@@ -162,6 +162,7 @@ function getReviewFields(review: TheaterReview): FieldEntry[] {
         ]
       : []),
     review.performancePeriod,
+    review.dateHint,
   ].filter((v): v is string => Boolean(v && v.trim()));
 
   const entries: Array<{ key: SearchFieldKey; raw: string }> = [
