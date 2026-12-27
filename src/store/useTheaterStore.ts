@@ -1015,9 +1015,20 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
         }
         const rawMessage = err instanceof Error ? err.message : '동기화 조회 중 오류가 발생했습니다.';
         const isSchemaMismatch =
-          err instanceof Error && (err.name === 'ZodError' || rawMessage.includes('invalid_'));
+          err instanceof Error &&
+          (err.name === 'ZodError' || rawMessage.includes('invalid_') || rawMessage.includes('관람일은'));
+        if (
+          isSchemaMismatch &&
+          typeof navigator !== 'undefined' &&
+          'serviceWorker' in navigator
+        ) {
+          void navigator.serviceWorker
+            .getRegistration()
+            .then((reg) => reg?.update())
+            .catch(() => undefined);
+        }
         const message = isSchemaMismatch
-          ? '원격 DB 형식이 현재 앱 버전과 맞지 않습니다. 앱을 최신 버전으로 업데이트해 주세요.'
+          ? '원격 DB 형식이 현재 앱 버전과 맞지 않습니다. 웹은 강력 새로고침(Ctrl+Shift+R) 또는 탭 재접속, iOS는 최신 IPA 업데이트 후 다시 시도해 주세요.'
           : rawMessage;
         set({ syncStatus: 'error', syncError: message });
         if (!options.silent) {

@@ -6,7 +6,7 @@ import type {
 } from '@/types/schema';
 import type { BackupSnapshot, StorageMode } from './types';
 
-export const CACHE_SCHEMA_REVISION = 2;
+export const CACHE_SCHEMA_REVISION = 3;
 
 export interface CachedAppState {
   id: 'singleton';

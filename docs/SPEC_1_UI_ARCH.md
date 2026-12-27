@@ -178,4 +178,5 @@
    * **웹 GIS 1시간 단기 토큰 유지 (`WebGisAuthAdapter`):** 발급받은 단기 Google Access Token과 `expiresAt`·`clientId`를 `localStorage`(`jh_dress_circle_web_gis_session`)에 캐시해 1시간 유효기간(60초 안전 버퍼 제외) 내 강제 리프레시·PWA 재실행 시 재인증 없이 세션을 자동 복원한다. 만료 시점 도달, HTTP 401(`invalidateToken`), 클라이언트 ID 불일치 또는 로그아웃 시 메모리와 스토리지에서 즉시 삭제한다.
    * 로그아웃·로컬 캐시 초기화(`signOutAndReset`) 시 기기별 `localStorage`의 `X-App-Client-Key`와 프록시 비활성화 플래그까지 함께 제거한다.
    * 토큰 만료·오프라인 상태에서 미캐시 사진 썸네일은 무한 `로딩` 대신 `재인증` / `미로드` 상태를 명확히 표시하며, `ConflictModal`(로컬 한국어 시각 포맷·최신 여부 비교 안내 포함) 및 `SettingsPage` 동기화·백업 액션은 실제 성공 여부를 검사해 정확한 토스트 피드백을 제공한다. `warn`/`danger` 토스트는 `4.5초`(기본 `3.2초`)간 유지해 오류 안내 가독성을 확보한다.
+   * **웹 PWA Service Worker 자동 갱신 (`main.tsx`):** `VitePWA(autoUpdate)`로 새 Service Worker가 활성화(`controllerchange`)되면 기존 열린 탭을 1회 자동 새로고침해 구버전 캐시 번들이 신규 DB 스키마를 파싱하다 동기화 실패하는 현상을 차단한다.
    * 실제 개인 후기 텍스트, 인스타 export 파일, Google Client ID, Cloudflare Worker 토큰/URL 하드코딩은 `.gitignore` 및 Git Secrets로 차단한다.
