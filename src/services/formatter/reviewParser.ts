@@ -76,6 +76,7 @@ const FIELD_LABELS: Record<keyof ComposeDraftPayload, string> = {
   internalThemes: '내부 테마',
   photoFileIds: '사진',
   ticket: '티켓 정보',
+  rawMemo: '자유 메모',
 };
 
 function repairUnescapedInnerQuotes(text: string): string {

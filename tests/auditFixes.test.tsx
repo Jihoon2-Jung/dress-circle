@@ -342,7 +342,7 @@ describe('웹앱 감사 패치 회귀 테스트 (auditFixes)', () => {
 
     const user = userEvent.setup();
     render(
-      <MemoryRouter initialEntries={['/compose']}>
+      <MemoryRouter initialEntries={['/compose?mode=structured']}>
         <ComposePage />
       </MemoryRouter>,
     );

@@ -3,11 +3,14 @@ import {
   Camera,
   ChevronDown,
   ChevronUp,
+  ClipboardPaste,
   FileClock,
+  FileText,
   Filter,
   ImagePlus,
   PenSquare,
   RotateCcw,
+  ScanLine,
   SlidersHorizontal,
   Ticket,
   X,
@@ -18,6 +21,7 @@ import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { HybridSearchBar } from '@/components/reviews/HybridSearchBar';
 import { ReviewCard } from '@/components/reviews/ReviewCard';
 import { ReviewDetailSheet } from '@/components/reviews/ReviewDetailSheet';
+import { TicketScanModal } from '@/components/ticket/TicketScanModal';
 import {
   buildRewatchIndex,
   splitSelectionReasonEntities,
@@ -81,6 +85,9 @@ export function ReviewsPage() {
   const [deleting, setDeleting] = useState(false);
   const [filtersExpanded, setFiltersExpanded] = useState(false);
   const [draftBannerExpanded, setDraftBannerExpanded] = useState(false);
+  const [waitingInboxExpanded, setWaitingInboxExpanded] = useState(false);
+  const [ticketScanOpen, setTicketScanOpen] = useState(() => searchParams.get('scan') === '1');
+  const [scanTargetReview, setScanTargetReview] = useState<TheaterReview | null>(null);
   const [photoNoticeDismissed, setPhotoNoticeDismissed] = useState(false);
   const [uploadingPhotoReviewId, setUploadingPhotoReviewId] = useState<string | null>(null);
   const [uploadingTicketPhotoReviewId, setUploadingTicketPhotoReviewId] = useState<string | null>(
@@ -100,6 +107,9 @@ export function ReviewsPage() {
     setDeleteTarget(null);
     setFiltersExpanded(false);
     setDraftBannerExpanded(false);
+    setWaitingInboxExpanded(false);
+    setTicketScanOpen(false);
+    setScanTargetReview(null);
     setVisibleCount(REVIEW_PAGE_SIZE);
     if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
       window.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
@@ -112,6 +122,17 @@ export function ReviewsPage() {
       setSelectedReviewId(urlReviewParam);
     }
   }, [urlReviewParam]);
+
+  const urlScanParam = searchParams.get('scan');
+  useEffect(() => {
+    if (urlScanParam === '1') {
+      setScanTargetReview(null);
+      setTicketScanOpen(true);
+      const next = new URLSearchParams(searchParams);
+      next.delete('scan');
+      setSearchParams(next, { replace: true });
+    }
+  }, [urlScanParam, searchParams, setSearchParams]);
 
   const handleCloseDetail = () => {
     setSelectedReviewId(null);
@@ -208,6 +229,16 @@ export function ReviewsPage() {
       withReview,
       ticketOnly: reviews.length - withReview,
     };
+  }, [reviews]);
+
+  const waitingTickets = useMemo(() => {
+    return reviews
+      .filter((r) => !hasReviewBody(r))
+      .sort((a, b) => {
+        const d = (b.watchedDate || '').localeCompare(a.watchedDate || '');
+        if (d !== 0) return d;
+        return b.createdAt.localeCompare(a.createdAt);
+      });
   }, [reviews]);
 
   const missingPhotoCount = useMemo(
@@ -539,6 +570,18 @@ export function ReviewsPage() {
                     초기화
                   </button>
                 )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setScanTargetReview(null);
+                    setTicketScanOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-velvet px-3 py-1.5 text-xs font-bold text-white shadow-sm transition-colors hover:bg-velvet-hover"
+                >
+                  <ScanLine className="h-3.5 w-3.5" />
+                  티켓 스캔
+                </button>
 
                 <button
                   type="button"
@@ -874,6 +917,127 @@ export function ReviewsPage() {
         )}
       </section>
 
+      {/* B-1: 후기 대기 티켓 인박스 (티켓만 먼저 등록해 둔 최근 관람 → 자유 메모 또는 완성본 1초 연결) */}
+      {waitingTickets.length > 0 && searchFilter.recordType !== 'with_review' && (
+        <div
+          role="region"
+          aria-label="후기 대기 티켓 인박스"
+          className="rounded-2xl border border-velvet/25 bg-surface shadow-card"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 sm:px-4">
+            <div className="flex min-w-0 items-center gap-2">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-velvet/10 text-velvet">
+                <Ticket className="h-3.5 w-3.5" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-primary">
+                  후기 대기 티켓{' '}
+                  <span className="tabular-nums text-velvet">{waitingTickets.length}편</span>
+                </p>
+                <p className="truncate text-[11px] text-secondary">
+                  최근: {waitingTickets[0].title}
+                  {waitingTickets[0].watchedDate ? ` · ${waitingTickets[0].watchedDate}` : ''}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  navigate(`/compose?edit=${encodeURIComponent(waitingTickets[0].id)}&mode=memo`)
+                }
+                className="inline-flex items-center gap-1 rounded-xl border border-subtle bg-elevated px-2.5 py-1.5 text-[11px] font-bold text-primary hover:border-velvet/40 hover:text-velvet"
+              >
+                <FileText className="h-3 w-3" />
+                자유 메모
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  navigate(`/compose?edit=${encodeURIComponent(waitingTickets[0].id)}&mode=paste`)
+                }
+                className="inline-flex items-center gap-1 rounded-xl border border-velvet/35 bg-velvet/10 px-2.5 py-1.5 text-[11px] font-bold text-velvet hover:bg-velvet hover:text-white"
+              >
+                <ClipboardPaste className="h-3 w-3" />
+                완성본 연결
+              </button>
+              {waitingTickets.length >= 2 && (
+                <button
+                  type="button"
+                  aria-expanded={waitingInboxExpanded}
+                  onClick={() => setWaitingInboxExpanded((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded-xl border border-subtle bg-surface px-2 py-1.5 text-[11px] font-bold text-secondary hover:text-primary"
+                >
+                  <span>{waitingInboxExpanded ? '접기' : '목록'}</span>
+                  {waitingInboxExpanded ? (
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {waitingTickets.length >= 2 && waitingInboxExpanded && (
+            <div className="divide-y divide-subtle border-t border-subtle px-3.5 py-1 sm:px-4">
+              {waitingTickets.slice(0, 8).map((item) => (
+                <div
+                  key={item.id}
+                  className="flex flex-wrap items-center justify-between gap-2 py-2"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setSelectedReviewId(item.id)}
+                    className="min-w-0 flex-1 text-left hover:opacity-80"
+                  >
+                    <p className="truncate text-xs font-bold text-primary">{item.title}</p>
+                    <p className="truncate text-[11px] tabular-nums text-secondary">
+                      {item.dateUncertain
+                        ? item.performancePeriod || item.watchedDate || '날짜 미확정'
+                        : item.watchedDate || '날짜 미정'}
+                      {item.venue ? ` · ${item.venue}` : ''}
+                    </p>
+                  </button>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        navigate(`/compose?edit=${encodeURIComponent(item.id)}&mode=memo`)
+                      }
+                      className="rounded-lg border border-subtle bg-elevated px-2.5 py-1 text-[11px] font-bold text-primary hover:border-velvet/40"
+                    >
+                      자유 메모
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        navigate(`/compose?edit=${encodeURIComponent(item.id)}&mode=paste`)
+                      }
+                      className="rounded-lg bg-velvet/10 px-2.5 py-1 text-[11px] font-bold text-velvet hover:bg-velvet hover:text-white"
+                    >
+                      완성본 연결
+                    </button>
+                  </div>
+                </div>
+              ))}
+              {waitingTickets.length > 8 && (
+                <div className="py-2 text-center">
+                  <button
+                    type="button"
+                    onClick={() => setSearchFilter({ recordType: 'ticket_only' })}
+                    className="text-[11px] font-bold text-velvet hover:underline"
+                  >
+                    티켓 기록 전체 {waitingTickets.length}편 필터로 보기 →
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* 작성 중인 임시저장 후기 이어쓰기 배너 (2편 이상일 때 선택 드롭다운 확장) */}
       {cloudDrafts.length > 0 && (
         <div
@@ -1122,6 +1286,11 @@ export function ReviewsPage() {
         }
         onQuickAddPhotos={handleQuickAddPhotos}
         onQuickAddTicketPhotos={handleQuickAddTicketPhotos}
+        onScanTicketForReview={(rev) => {
+          setSelectedReviewId(null);
+          setScanTargetReview(rev);
+          setTicketScanOpen(true);
+        }}
         onReorderPhotos={handleReorderPhotos}
         onCopied={(title) =>
           showToast(`‘${title}’ 후기를 클립보드에 복사했습니다.`, 'ok')
@@ -1129,6 +1298,21 @@ export function ReviewsPage() {
         onCopyFailed={() =>
           showToast('클립보드 복사에 실패했습니다. 본문을 길게 눌러 직접 복사해 주세요.', 'warn')
         }
+      />
+
+      {/* 실물 티켓 촬영 · 4꼭짓점 크롭 · Gemini Vision OCR 모달 */}
+      <TicketScanModal
+        open={ticketScanOpen}
+        targetReview={scanTargetReview}
+        onClose={() => {
+          setTicketScanOpen(false);
+          setScanTargetReview(null);
+        }}
+        onCompleted={({ review, nextAction }) => {
+          if (nextAction === 'memo') {
+            navigate(`/compose?edit=${encodeURIComponent(review.id)}&mode=memo`);
+          }
+        }}
       />
 
       {/* 삭제 확인 다이얼로그 (window.confirm 금지) */}

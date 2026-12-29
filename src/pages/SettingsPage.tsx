@@ -3,6 +3,7 @@ import {
   Building2,
   CheckCircle2,
   ChevronDown,
+  ClipboardCopy,
   Cloud,
   Database,
   Download,
@@ -17,13 +18,28 @@ import {
   LogOut,
   RefreshCw,
   ShieldCheck,
+  Smartphone,
   Sparkles,
   Upload,
+  Wand2,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
+import {
+  getPreferredComposeMode,
+  getPreferredOcrTier,
+  setPreferredComposeMode,
+  setPreferredOcrTier,
+  type ComposeStudioMode,
+  type GeminiModelTier,
+} from '@/services/ai/aiPreferences';
+import {
+  fetchWorkerCapabilities,
+  type WorkerCapabilities,
+} from '@/services/ai/dressCircleAiClient';
 import { isAuthConfigured, isNativeAuth } from '@/services/auth/googleAuth';
+import { copyTextToClipboard } from '@/services/formatter/clipboard';
 import { exportJsonWithNativeShare } from '@/services/native/nativeBridge';
 import {
   detectVenueMergeCandidates,
@@ -62,6 +78,7 @@ export function SettingsPage() {
   const exportDatabaseJson = useTheaterStore((s) => s.exportDatabaseJson);
   const importDatabase = useTheaterStore((s) => s.importDatabase);
   const setEmbeddingWorkerUrl = useTheaterStore((s) => s.setEmbeddingWorkerUrl);
+  const setCustomSkillPrompt = useTheaterStore((s) => s.setCustomSkillPrompt);
   const syncAllEmbeddings = useTheaterStore((s) => s.syncAllEmbeddings);
   const getEmbeddingStats = useTheaterStore((s) => s.getEmbeddingStats);
   const listBackups = useTheaterStore((s) => s.listBackups);
@@ -84,6 +101,17 @@ export function SettingsPage() {
   const [showClientKey, setShowClientKey] = useState(false);
   const [testingWorker, setTestingWorker] = useState(false);
   const [workerTestResult, setWorkerTestResult] = useState<WorkerConnectionTestResult | null>(null);
+  const [workerCapabilities, setWorkerCapabilities] = useState<WorkerCapabilities | null>(null);
+  const [customSkillInput, setCustomSkillInput] = useState(
+    () => db?.metadata.customSkillPrompt ?? '',
+  );
+  const [savingSkillPrompt, setSavingSkillPrompt] = useState(false);
+  const [defaultComposeMode, setDefaultComposeMode] = useState<ComposeStudioMode>(() =>
+    getPreferredComposeMode(),
+  );
+  const [defaultOcrTier, setDefaultOcrTier] = useState<GeminiModelTier>(() =>
+    getPreferredOcrTier(),
+  );
   const [embeddingStats, setEmbeddingStats] = useState<{
     total: number;
     synced: number;
@@ -111,12 +139,18 @@ export function SettingsPage() {
   const [switchingDrive, setSwitchingDrive] = useState(false);
 
   // 접기/펼치기 가능한 설정 섹션 (기본 모두 접힘)
-  type CollapsibleSectionKey = 'dataTransfer' | 'semanticSearch' | 'venueMerge' | 'integrity';
+  type CollapsibleSectionKey =
+    | 'dataTransfer'
+    | 'semanticSearch'
+    | 'writingStudio'
+    | 'venueMerge'
+    | 'integrity';
   const [expandedSections, setExpandedSections] = useState<
     Record<CollapsibleSectionKey, boolean>
   >({
     dataTransfer: false,
     semanticSearch: false,
+    writingStudio: false,
     venueMerge: false,
     integrity: false,
   });
@@ -379,19 +413,55 @@ export function SettingsPage() {
     setWorkerTestResult(null);
     try {
       setStoredWorkerClientKey(clientKeyInput);
-      const result = await testEmbeddingWorker(workerUrlInput.trim(), {
-        clientKey: clientKeyInput.trim() || undefined,
-      });
+      const [result, cap] = await Promise.all([
+        testEmbeddingWorker(workerUrlInput.trim(), {
+          clientKey: clientKeyInput.trim() || undefined,
+        }),
+        fetchWorkerCapabilities(workerUrlInput.trim()),
+      ]);
       setWorkerTestResult(result);
+      setWorkerCapabilities(cap);
+      const geminiLabel = cap.geminiConfigured
+        ? ` · Gemini AI 준비됨 (${cap.geminiDefaultModel})`
+        : ' · Gemini 키 미설정';
       showToast(
         result.ok
-          ? `@cf/baai/bge-m3 연결 성공 (${result.dims}차원, ${result.latencyMs}ms)`
+          ? `@cf/baai/bge-m3 연결 성공 (${result.dims}차원, ${result.latencyMs}ms${geminiLabel})`
           : result.message || '연결 실패',
         result.ok ? 'ok' : 'danger',
       );
     } finally {
       setTestingWorker(false);
     }
+  };
+
+  const handleSaveCustomSkillPrompt = async (nextPrompt: string | null) => {
+    setSavingSkillPrompt(true);
+    try {
+      await setCustomSkillPrompt(nextPrompt);
+      setCustomSkillInput(nextPrompt ?? '');
+      showToast(
+        nextPrompt?.trim()
+          ? '내 Gemini 스킬 지침을 저장하고 Google Drive 동기화 대기열에 반영했습니다.'
+          : '커스텀 Gemini 스킬 지침을 비웠습니다. (기본 정리 지침 사용)',
+        'ok',
+      );
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : '스킬 지침 저장 중 오류가 발생했습니다.',
+        'danger',
+      );
+    } finally {
+      setSavingSkillPrompt(false);
+    }
+  };
+
+  const handleCopyShortcutUrl = async (urlText: string, label: string) => {
+    const ok = await copyTextToClipboard(urlText);
+    showToast(
+      ok ? `${label} URL을 클립보드에 복사했습니다.` : '클립보드 복사에 실패했습니다.',
+      ok ? 'ok' : 'warn',
+    );
   };
 
   const handleSyncAllEmbeddings = async () => {
@@ -984,6 +1054,20 @@ export function SettingsPage() {
               )}
             </span>
           )}
+          {workerCapabilities && (
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold ${
+                workerCapabilities.geminiConfigured
+                  ? 'bg-spotlight/15 text-spotlight'
+                  : 'bg-status-warn/15 text-status-warn'
+              }`}
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              {workerCapabilities.geminiConfigured
+                ? `Gemini AI 연결됨 (${workerCapabilities.geminiDefaultModel} / ${workerCapabilities.geminiLiteModel})`
+                : 'Worker에 GEMINI_API_KEY 시크릿 미등록'}
+            </span>
+          )}
         </div>
 
         {/* 임베딩 인덱스 현황 & 일괄 갱신 */}
@@ -1045,6 +1129,203 @@ export function SettingsPage() {
             </div>
           )}
         </div>
+          </div>
+        )}
+      </section>
+
+      {/* 3-B. 글쓰기 환경 · Apple 메모장 단축어 · 내 Gemini 스킬 (기본 접힘) */}
+      <section className="overflow-hidden rounded-2xl border border-subtle bg-surface shadow-card">
+        <button
+          type="button"
+          aria-expanded={expandedSections.writingStudio}
+          onClick={() => toggleSection('writingStudio')}
+          className="flex w-full items-center justify-between gap-3 p-5 text-left transition-colors hover:bg-elevated/40"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <Smartphone className="h-4 w-4 shrink-0 text-velvet" />
+            <h2 className="truncate text-sm font-bold text-primary">
+              글쓰기 환경 · Apple 단축어 &amp; 내 Gemini 스킬
+            </h2>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <span className="rounded-full bg-velvet/10 px-2.5 py-0.5 text-[11px] font-bold text-velvet">
+              {defaultComposeMode === 'memo'
+                ? '자유 메모 기본'
+                : defaultComposeMode === 'paste'
+                  ? '완성본 등록 기본'
+                  : '항목별 편집 기본'}
+            </span>
+            <ChevronDown
+              className={`h-4 w-4 text-secondary transition-transform duration-200 ${
+                expandedSections.writingStudio ? 'rotate-180' : ''
+              }`}
+            />
+          </div>
+        </button>
+
+        {expandedSections.writingStudio && (
+          <div className="space-y-5 border-t border-subtle px-5 pb-5 pt-4">
+            {/* 기본 작성 모드 & 티켓 OCR 모델 */}
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <p className="text-xs font-bold text-primary">새 후기 기본 화면</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      ['memo', '자유 메모 (애플 메모장)'],
+                      ['paste', '완성본 1초 등록'],
+                      ['structured', '항목별 편집'],
+                    ] as Array<[ComposeStudioMode, string]>
+                  ).map(([val, label]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => {
+                        setDefaultComposeMode(val);
+                        setPreferredComposeMode(val);
+                        showToast(`새 후기 기본 화면을 ‘${label}’(으)로 설정했습니다.`, 'ok');
+                      }}
+                      className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-colors ${
+                        defaultComposeMode === val
+                          ? 'bg-velvet text-white'
+                          : 'border border-subtle bg-elevated text-secondary hover:text-primary'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <p className="text-xs font-bold text-primary">티켓 스캔 기본 OCR 모델</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      ['precise', '정밀 Helium (~20원/장)'],
+                      ['lite', '절약 Flash-Lite (~5원/장)'],
+                    ] as Array<[GeminiModelTier, string]>
+                  ).map(([val, label]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => {
+                        setDefaultOcrTier(val);
+                        setPreferredOcrTier(val);
+                        showToast(`티켓 OCR 기본 모델을 ‘${label}’(으)로 설정했습니다.`, 'ok');
+                      }}
+                      className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-colors ${
+                        defaultOcrTier === val
+                          ? 'bg-spotlight text-white'
+                          : 'border border-subtle bg-elevated text-secondary hover:text-primary'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* 내 Gemini 스킬 지침 (선택) */}
+            <div className="space-y-2 border-t border-subtle pt-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label htmlFor="settings-custom-skill" className="flex items-center gap-1.5 text-xs font-bold text-primary">
+                  <Wand2 className="h-3.5 w-3.5 text-spotlight" />
+                  내 Gemini 스킬 지침 (선택 · 개인 Google Drive 자동 동기화)
+                </label>
+                <span className="tabular-nums text-[11px] text-muted">
+                  {customSkillInput.length.toLocaleString('ko-KR')} / 8,000자
+                </span>
+              </div>
+              <p className="text-[11px] leading-relaxed text-secondary">
+                평소 외부 Gemini에서 쓰는 본인 후기 작성 스킬 지침을 여기에 저장해 두면, 자유 메모장에서{' '}
+                <strong>[내 스킬로 앱 내 바로 완성]</strong> 버튼 1번으로 동일한 문체·구성으로 정리됩니다.
+                비워 두면 기본 정리 지침을 사용합니다.
+              </p>
+              <textarea
+                id="settings-custom-skill"
+                rows={5}
+                maxLength={8000}
+                value={customSkillInput}
+                onChange={(e) => setCustomSkillInput(e.target.value)}
+                placeholder="예: 내 관극 후기 문체 규칙, 자주 쓰는 문단 구성, 금지 표현 등을 자유롭게 붙여넣으세요..."
+                className="w-full rounded-xl border border-subtle bg-elevated/60 p-3 text-base leading-relaxed text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none sm:text-xs"
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={savingSkillPrompt}
+                  onClick={() => void handleSaveCustomSkillPrompt(customSkillInput)}
+                  className="rounded-xl bg-velvet px-3.5 py-2 text-xs font-bold text-white hover:bg-velvet-hover disabled:opacity-50"
+                >
+                  {savingSkillPrompt ? '저장 중...' : '스킬 지침 저장'}
+                </button>
+                {db?.metadata.customSkillPrompt && (
+                  <button
+                    type="button"
+                    disabled={savingSkillPrompt}
+                    onClick={() => void handleSaveCustomSkillPrompt(null)}
+                    className="rounded-xl border border-subtle bg-elevated px-3 py-2 text-xs font-semibold text-secondary hover:text-primary"
+                  >
+                    지침 비우기
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Apple 메모장 · 단축어(Shortcuts) 연동 가이드 */}
+            <div className="space-y-2.5 rounded-2xl border border-subtle bg-canvas/70 p-4 text-xs">
+              <p className="font-bold text-primary">Apple 메모장 · 단축어(Shortcuts) 1분 연동 URL</p>
+              <p className="text-[11px] leading-relaxed text-secondary">
+                iOS 단축어 앱에서 <strong>‘URL 인코딩’ → ‘URL 열기’</strong> 액션에 아래 주소를 연결하면,
+                애플 메모장 공유 시트나 Gemini 앱 복사 직후 탭 1번으로 Dress Circle에 자동 입력됩니다.
+              </p>
+
+              <div className="space-y-2">
+                {[
+                  {
+                    label: '애플 메모장 → 자유 메모 (iOS 앱)',
+                    url: 'dresscircle://import?mode=memo&text=',
+                  },
+                  {
+                    label: 'Gemini 완성본 → 1초 등록 + 티켓 합체 (iOS 앱)',
+                    url: 'dresscircle://import?mode=paste&text=',
+                  },
+                  {
+                    label: '실물 티켓 바로 스캔 (iOS 앱)',
+                    url: 'dresscircle://scan',
+                  },
+                  {
+                    label: '완성본 1초 등록 (Safari/Mac 웹 PWA)',
+                    url:
+                      typeof window !== 'undefined'
+                        ? `${window.location.origin}${import.meta.env.BASE_URL}#/compose?mode=paste&importText=`
+                        : '#/compose?mode=paste&importText=',
+                  },
+                ].map((item) => (
+                  <div
+                    key={item.label}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-subtle bg-surface px-3 py-2"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[11px] font-bold text-primary">{item.label}</p>
+                      <code className="block truncate font-mono text-[10px] text-secondary">
+                        {item.url}
+                      </code>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyShortcutUrl(item.url, item.label)}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-subtle bg-elevated px-2.5 py-1 text-[11px] font-bold text-primary hover:border-velvet/40 hover:text-velvet"
+                    >
+                      <ClipboardCopy className="h-3 w-3" />
+                      복사
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         )}
       </section>

@@ -189,3 +189,83 @@ export async function initAppLifecycleListeners(
     };
   }
 }
+
+export type DressCircleDeepLinkAction =
+  | { action: 'scan' }
+  | { action: 'import'; mode: 'memo' | 'paste'; text: string };
+
+/**
+ * Apple 단축어 / 메모장 연동 URL (`dresscircle://import?mode=memo&text=...`, `dresscircle://scan`) 파서
+ */
+export function parseDressCircleDeepLink(rawUrl: string): DressCircleDeepLinkAction | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    const protocol = parsed.protocol.toLowerCase();
+    if (protocol !== 'dresscircle:') return null;
+
+    const host = parsed.hostname.toLowerCase();
+    const pathSeg = parsed.pathname.replace(/^\/+/, '').toLowerCase();
+    const command = host || pathSeg;
+
+    if (command === 'scan') {
+      return { action: 'scan' };
+    }
+    if (command === 'import' || command === 'compose') {
+      const rawMode = (parsed.searchParams.get('mode') ?? 'memo').toLowerCase();
+      const mode: 'memo' | 'paste' = rawMode === 'paste' ? 'paste' : 'memo';
+      const text = (
+        parsed.searchParams.get('text') ??
+        parsed.searchParams.get('importText') ??
+        ''
+      ).trim();
+      return { action: 'import', mode, text };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 네이티브 iOS/Android 커스텀 URL Scheme (`dresscircle://...`) 수신 및 콜드스타트 Launch URL 처리
+ */
+export async function initAppUrlOpenListener(
+  onDeepLink: (action: DressCircleDeepLinkAction) => void,
+): Promise<() => void> {
+  if (!Capacitor.isNativePlatform()) {
+    return () => {};
+  }
+
+  let removed = false;
+  try {
+    const { App } = await import('@capacitor/app');
+
+    // 콜드스타트(앱이 꺼져 있을 때 단축어로 실행) URL 확인
+    const launch = await App.getLaunchUrl().catch(() => null);
+    if (!removed && launch?.url) {
+      const parsed = parseDressCircleDeepLink(launch.url);
+      if (parsed) onDeepLink(parsed);
+    }
+
+    const handle = await App.addListener('appUrlOpen', ({ url }) => {
+      if (!url) return;
+      const parsed = parseDressCircleDeepLink(url);
+      if (parsed) onDeepLink(parsed);
+    });
+
+    if (removed) {
+      void handle.remove();
+      return () => {};
+    }
+    return () => {
+      removed = true;
+      void handle.remove();
+    };
+  } catch {
+    return () => {
+      removed = true;
+    };
+  }
+}

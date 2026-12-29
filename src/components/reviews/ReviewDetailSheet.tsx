@@ -9,6 +9,7 @@ import {
   Lock,
   PenSquare,
   Pencil,
+  ScanLine,
   Ticket,
   Trash2,
 } from 'lucide-react';
@@ -43,6 +44,7 @@ interface ReviewDetailSheetProps {
   uploadingTicketPhotos?: boolean;
   onQuickAddPhotos?: (review: TheaterReview) => Promise<void> | void;
   onQuickAddTicketPhotos?: (review: TheaterReview) => Promise<void> | void;
+  onScanTicketForReview?: (review: TheaterReview) => void;
   onReorderPhotos?: (review: TheaterReview, nextPhotoFileIds: string[]) => Promise<void> | void;
   onCopied?: (title: string) => void;
   onCopyFailed?: () => void;
@@ -71,6 +73,7 @@ export function ReviewDetailSheet({
   uploadingTicketPhotos = false,
   onQuickAddPhotos,
   onQuickAddTicketPhotos,
+  onScanTicketForReview,
   onReorderPhotos,
   onCopied,
   onCopyFailed,
@@ -333,21 +336,33 @@ export function ReviewDetailSheet({
                   <Ticket className="h-4 w-4 text-spotlight" />
                   등록된 티켓
                 </h3>
-                {onQuickAddTicketPhotos && ticketPhotos.length < 5 && (
-                  <button
-                    type="button"
-                    disabled={uploadingTicketPhotos}
-                    onClick={() => void onQuickAddTicketPhotos(review)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-spotlight/35 bg-surface px-2.5 py-1 text-[11px] font-bold text-spotlight transition-colors hover:bg-spotlight/15 disabled:opacity-50"
-                  >
-                    {uploadingTicketPhotos ? (
-                      <Loader2 className="h-3 w-3 animate-spin" />
-                    ) : (
-                      <ImagePlus className="h-3 w-3" />
-                    )}
-                    {uploadingTicketPhotos ? '업로드 중...' : '티켓 사진 추가'}
-                  </button>
-                )}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {onScanTicketForReview && ticketPhotos.length < 5 && (
+                    <button
+                      type="button"
+                      onClick={() => onScanTicketForReview(review)}
+                      className="inline-flex items-center gap-1 rounded-lg bg-velvet px-2.5 py-1 text-[11px] font-bold text-white transition-colors hover:bg-velvet-hover"
+                    >
+                      <ScanLine className="h-3 w-3" />
+                      스캔·크롭
+                    </button>
+                  )}
+                  {onQuickAddTicketPhotos && ticketPhotos.length < 5 && (
+                    <button
+                      type="button"
+                      disabled={uploadingTicketPhotos}
+                      onClick={() => void onQuickAddTicketPhotos(review)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-spotlight/35 bg-surface px-2.5 py-1 text-[11px] font-bold text-spotlight transition-colors hover:bg-spotlight/15 disabled:opacity-50"
+                    >
+                      {uploadingTicketPhotos ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <ImagePlus className="h-3 w-3" />
+                      )}
+                      {uploadingTicketPhotos ? '업로드 중...' : '티켓 사진 추가'}
+                    </button>
+                  )}
+                </div>
               </div>
 
               {ticketPhotos.length > 0 && (
@@ -418,25 +433,39 @@ export function ReviewDetailSheet({
               )}
             </section>
           ) : (
-            onQuickAddTicketPhotos && (
+            (onQuickAddTicketPhotos || onScanTicketForReview) && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-subtle bg-elevated/40 px-3.5 py-2.5">
                 <div className="flex items-center gap-2 text-xs text-secondary">
                   <Ticket className="h-4 w-4 shrink-0 text-muted" />
                   <span>등록된 실물 티켓이 없습니다</span>
                 </div>
-                <button
-                  type="button"
-                  disabled={uploadingTicketPhotos}
-                  onClick={() => void onQuickAddTicketPhotos(review)}
-                  className="inline-flex items-center gap-1 rounded-xl border border-subtle bg-surface px-3 py-1.5 text-[11px] font-bold text-primary transition-colors hover:border-spotlight/50 hover:text-spotlight disabled:opacity-50"
-                >
-                  {uploadingTicketPhotos ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <ImagePlus className="h-3.5 w-3.5" />
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {onScanTicketForReview && (
+                    <button
+                      type="button"
+                      onClick={() => onScanTicketForReview(review)}
+                      className="inline-flex items-center gap-1 rounded-xl bg-velvet px-3 py-1.5 text-[11px] font-bold text-white transition-colors hover:bg-velvet-hover"
+                    >
+                      <ScanLine className="h-3.5 w-3.5" />
+                      스캔해서 연결
+                    </button>
                   )}
-                  {uploadingTicketPhotos ? '업로드 중...' : '티켓 사진 등록'}
-                </button>
+                  {onQuickAddTicketPhotos && (
+                    <button
+                      type="button"
+                      disabled={uploadingTicketPhotos}
+                      onClick={() => void onQuickAddTicketPhotos(review)}
+                      className="inline-flex items-center gap-1 rounded-xl border border-subtle bg-surface px-3 py-1.5 text-[11px] font-bold text-primary transition-colors hover:border-spotlight/50 hover:text-spotlight disabled:opacity-50"
+                    >
+                      {uploadingTicketPhotos ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <ImagePlus className="h-3.5 w-3.5" />
+                      )}
+                      {uploadingTicketPhotos ? '업로드 중...' : '티켓 사진 등록'}
+                    </button>
+                  )}
+                </div>
               </div>
             )
           )}

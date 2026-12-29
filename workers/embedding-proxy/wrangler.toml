@@ -1,6 +1,7 @@
 name = "jh-dress-circle-embed"
 main = "src/index.ts"
-compatibility_date = "2025-04-01"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
 
 [ai]
 binding = "AI"
@@ -10,3 +11,5 @@ binding = "AI"
 ALLOWED_ORIGINS = "https://your-username.github.io,http://localhost:*,http://127.0.0.1:*,capacitor://localhost,https://localhost"
 MAX_BATCH_SIZE = "20"
 MAX_TEXT_CHARS = "8000"
+GEMINI_MODEL = "gemini-helium"
+GEMINI_LITE_MODEL = "gemini-3.5-flash-lite"

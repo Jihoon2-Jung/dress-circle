@@ -476,6 +476,10 @@ describe('티켓 기록 스키마 · 병합 · 번들 체크포인트 · 검색 
     await waitFor(() => {
       expect(screen.getByDisplayValue('오이디푸스')).toBeInTheDocument();
     });
+    // 티켓 전용 기록에서 진입 시 자유 메모 모드에서 티켓 참조 스트립 확인 후 항목별 편집 탭으로 전환
+    expect(screen.getByText(/1층 B구역 4열 9번/)).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: /항목별 편집/ }));
+
     // 티켓 섹션 자동 확장 및 기존 좌석 보존 확인
     expect(screen.getByDisplayValue('1층 B구역 4열 9번')).toBeInTheDocument();
 

@@ -152,7 +152,9 @@ export interface ReviewInput {
   ticket?: TicketRecord;
 }
 
-export type DraftInput = ReviewInput;
+export type DraftInput = ReviewInput & {
+  rawMemo?: string;
+};
 
 export interface BatchProgress {
   running: boolean;
@@ -371,6 +373,11 @@ interface TheaterStoreState {
   saveDraft: (input: DraftInput, draftId?: string) => Promise<TheaterDraft>;
   deleteDraft: (draftId: string, options?: { keepPhotos?: boolean }) => Promise<void>;
   publishDraftAsReview: (draftId: string, input: ReviewInput) => Promise<TheaterReview>;
+  mergeTicketIntoReview: (
+    reviewId: string,
+    ticketPatch: TicketRecord,
+    metaPatch?: { showTime?: string; runtimeMin?: number | null; venue?: string },
+  ) => Promise<TheaterReview>;
   renameVenuesBulk: (mappings: Record<string, string>) => Promise<{ updatedCount: number }>;
 
   importDatabase: (
@@ -380,6 +387,7 @@ interface TheaterStoreState {
   exportDatabaseJson: () => string;
 
   setEmbeddingWorkerUrl: (url: string | null) => Promise<void>;
+  setCustomSkillPrompt: (prompt: string | null) => Promise<void>;
   syncAllEmbeddings: () => Promise<{ generatedCount: number; skippedCount: number; prunedCount: number }>;
   getEmbeddingStats: () => Promise<{ total: number; synced: number; staleOrMissingIds: string[] }>;
 
@@ -1357,6 +1365,40 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
       return review;
     },
 
+    mergeTicketIntoReview: async (reviewId, ticketPatch, metaPatch) => {
+      const currentDb = get().db;
+      if (!currentDb) {
+        throw new Error('데이터베이스가 초기화되지 않았습니다.');
+      }
+      const existing = currentDb.reviews.find((r) => r.id === reviewId);
+      if (!existing) {
+        throw new Error('티켓을 연결할 관극 기록을 찾을 수 없습니다.');
+      }
+
+      const nowIso = new Date().toISOString();
+      const mergedTicket = mergeTicketRecords(existing.ticket, ticketPatch);
+      const updated = parseTheaterReview({
+        ...existing,
+        showTime: existing.showTime.trim() || metaPatch?.showTime?.trim() || existing.showTime,
+        runtimeMin: existing.runtimeMin ?? metaPatch?.runtimeMin ?? null,
+        venue: existing.venue.trim() || metaPatch?.venue?.trim() || existing.venue,
+        ticket: mergedTicket,
+        updatedAt: nowIso,
+      });
+
+      const nextDb: TheaterDatabase = {
+        ...currentDb,
+        metadata: {
+          ...currentDb.metadata,
+          lastModifiedAt: nowIso,
+        },
+        reviews: currentDb.reviews.map((r) => (r.id === reviewId ? updated : r)),
+      };
+
+      await commitDbMutation(nextDb);
+      return updated;
+    },
+
     renameVenuesBulk: async (mappings) => {
       const currentDb = get().db;
       if (!currentDb) return { updatedCount: 0 };
@@ -1528,6 +1570,21 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
         metadata: {
           ...currentDb.metadata,
           embeddingWorkerUrl: cleaned,
+          lastModifiedAt: new Date().toISOString(),
+        },
+      };
+      await commitDbMutation(nextDb);
+    },
+
+    setCustomSkillPrompt: async (prompt) => {
+      const currentDb = get().db;
+      if (!currentDb) return;
+      const cleaned = prompt?.trim() ? prompt.trim().slice(0, 8000) : null;
+      const nextDb: TheaterDatabase = {
+        ...currentDb,
+        metadata: {
+          ...currentDb.metadata,
+          customSkillPrompt: cleaned,
           lastModifiedAt: new Date().toISOString(),
         },
       };

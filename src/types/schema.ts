@@ -72,6 +72,8 @@ export interface TheaterAppMetadata {
   lastBackupAt: string | null;
   deviceLabel?: string;
   embeddingWorkerUrl?: string | null;
+  /** 사용자 본인 Gemini 스킬 지침(프롬프트, 개인 Google Drive에만 저장 · 선택) */
+  customSkillPrompt?: string | null;
 }
 
 export interface TheaterDraft {
@@ -96,6 +98,8 @@ export interface TheaterDraft {
   internalThemes: string[];
   photoFileIds?: string[];
   ticket?: TicketRecord;
+  /** 애플 메모장 스타일 자유 메모 원문 (임시저장 전용 · 정식 후기 발행 시 제외) */
+  rawMemo?: string;
   createdAt: string; // ISO 8601
   updatedAt: string; // ISO 8601
 }

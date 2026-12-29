@@ -8,6 +8,8 @@ import {
   Eye,
   FileClock,
   FilePlus2,
+  FileText,
+  LayoutList,
   PenSquare,
   RefreshCw,
   RotateCcw,
@@ -15,21 +17,33 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
+import { FastPasteStudio } from '@/components/compose/FastPasteStudio';
+import { FreeMemoStudio } from '@/components/compose/FreeMemoStudio';
 import { InstagramPreviewPanel } from '@/components/compose/InstagramPreviewPanel';
 import { ReviewEditor } from '@/components/compose/ReviewEditor';
 import { SmartPasteModal } from '@/components/compose/SmartPasteModal';
 import {
+  TicketScanModal,
+  type TicketScanApplyPayload,
+} from '@/components/ticket/TicketScanModal';
+import {
   collectAutocompleteCatalog,
   getRewatchHistory,
 } from '@/services/analytics/archiveCalculator';
+import {
+  getPreferredComposeMode,
+  type ComposeStudioMode,
+} from '@/services/ai/aiPreferences';
+import { fetchWorkerCapabilities } from '@/services/ai/dressCircleAiClient';
 import { copyTextToClipboard } from '@/services/formatter/clipboard';
 import {
   formatReviewForInstagram,
   type InstagramFormattableReview,
 } from '@/services/formatter/instagramFormatter';
 import { SINGLE_REVIEW_AI_PROMPT } from '@/services/formatter/reviewParser';
+import { resolveEffectiveWorkerUrl } from '@/services/search/embeddingClient';
 import {
   clearComposeDraft,
   loadComposeDraft,
@@ -38,7 +52,12 @@ import {
   type ComposeTicketDraftPayload,
 } from '@/services/storage/localCache';
 import { useTheaterStore, type DraftInput, type ReviewInput } from '@/store/useTheaterStore';
-import { getAllReviewPhotoFileIds, normalizeTicketRecord } from '@/types/reviewHelpers';
+import {
+  getAllReviewPhotoFileIds,
+  hasReviewBody,
+  mergeTicketRecords,
+  normalizeTicketRecord,
+} from '@/types/reviewHelpers';
 import type { TheaterDraft, TheaterReview, TicketRecord } from '@/types/schema';
 import { isValidCalendarDate } from '@/types/validation';
 
@@ -116,6 +135,7 @@ function createEmptyDraft(): ComposeDraftPayload {
     internalThemes: [],
     photoFileIds: [],
     ticket: createEmptyTicketDraft(),
+    rawMemo: '',
   };
 }
 
@@ -143,6 +163,7 @@ function reviewToDraft(review: TheaterReview): ComposeDraftPayload {
     internalThemes: [...review.internalThemes],
     photoFileIds: [...(review.photoFileIds ?? [])],
     ticket: ticketRecordToDraft(review.ticket),
+    rawMemo: '',
   };
 }
 
@@ -170,6 +191,7 @@ function cloudDraftToComposePayload(draft: TheaterDraft): ComposeDraftPayload {
     internalThemes: [...draft.internalThemes],
     photoFileIds: [...(draft.photoFileIds ?? [])],
     ticket: ticketRecordToDraft(draft.ticket),
+    rawMemo: draft.rawMemo ?? '',
   };
 }
 
@@ -188,6 +210,7 @@ function hasAnyDraftContent(draft: ComposeDraftPayload): boolean {
       draft.acting.trim() ||
       draft.stagecraft.trim() ||
       draft.recommendation.trim() ||
+      (draft.rawMemo ?? '').trim() ||
       draft.postscripts.some((p) => p.trim()) ||
       draft.hashtags.length > 0 ||
       draft.internalThemes.length > 0 ||
@@ -218,6 +241,7 @@ function formatShortDateTime(iso: string): string {
 
 function getDraftPreviewSnippet(draft: TheaterDraft): string {
   const candidates = [
+    draft.rawMemo,
     draft.oneLiner,
     draft.critique.directionAndScript,
     draft.critique.acting,
@@ -258,15 +282,46 @@ function draftToFormattable(draft: ComposeDraftPayload): InstagramFormattableRev
   };
 }
 
+function resolveInitialStudioMode(options: {
+  urlMode: string | null;
+  editingTarget: TheaterReview | null;
+  editingCloudDraft: TheaterDraft | null;
+}): ComposeStudioMode {
+  if (
+    options.urlMode === 'memo' ||
+    options.urlMode === 'paste' ||
+    options.urlMode === 'structured'
+  ) {
+    return options.urlMode;
+  }
+  if (options.editingTarget) {
+    return hasReviewBody(options.editingTarget) ? 'structured' : 'memo';
+  }
+  if (options.editingCloudDraft) {
+    if (options.editingCloudDraft.rawMemo?.trim() && !hasReviewBody(options.editingCloudDraft)) {
+      return 'memo';
+    }
+    return 'structured';
+  }
+  return getPreferredComposeMode();
+}
+
 export function ComposePage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const editId = searchParams.get('edit');
   const draftId = !editId ? searchParams.get('draft') : null;
+  const urlMode = searchParams.get('mode');
+  const urlImportText = searchParams.get('importText') ?? '';
+  const stateImportText =
+    (location.state as { importText?: string } | null)?.importText ?? '';
+  const incomingImportText = (stateImportText || urlImportText).trim();
   const draftKey = editId ? `edit:${editId}` : draftId ? `draft:${draftId}` : 'new';
 
-  const reviews = useTheaterStore((s) => s.db?.reviews ?? []);
-  const rawDrafts = useTheaterStore((s) => s.db?.drafts);
+  const db = useTheaterStore((s) => s.db);
+  const reviews = db?.reviews ?? [];
+  const rawDrafts = db?.drafts;
   const storageMode = useTheaterStore((s) => s.storageMode);
   const addReview = useTheaterStore((s) => s.addReview);
   const updateReview = useTheaterStore((s) => s.updateReview);
@@ -277,6 +332,9 @@ export function ComposePage() {
   const uploadReviewPhoto = useTheaterStore((s) => s.uploadReviewPhoto);
   const deleteReviewPhoto = useTheaterStore((s) => s.deleteReviewPhoto);
   const showToast = useTheaterStore((s) => s.showToast);
+
+  const workerUrl = resolveEffectiveWorkerUrl(db?.metadata.embeddingWorkerUrl) ?? '';
+  const customSkillPrompt = db?.metadata.customSkillPrompt ?? null;
 
   const cloudDrafts = useMemo(() => {
     const list = rawDrafts ?? [];
@@ -300,6 +358,15 @@ export function ComposePage() {
         ? cloudDraftToComposePayload(editingCloudDraft)
         : createEmptyDraft(),
   );
+  const [studioMode, setStudioMode] = useState<ComposeStudioMode>(() =>
+    resolveInitialStudioMode({ urlMode, editingTarget, editingCloudDraft }),
+  );
+  const [geminiReady, setGeminiReady] = useState(false);
+  const [ticketScanOpen, setTicketScanOpen] = useState(false);
+  const [linkedWaitingTicketId, setLinkedWaitingTicketId] = useState<string | null>(null);
+  const [pasteSeedText, setPasteSeedText] = useState<string>(() =>
+    urlMode === 'paste' ? incomingImportText : '',
+  );
   const [mobileTab, setMobileTab] = useState<'edit' | 'preview'>('edit');
   const [saving, setSaving] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
@@ -314,6 +381,53 @@ export function ComposePage() {
   const [validationError, setValidationError] = useState<string | null>(null);
   const [resetDialogOpen, setResetDialogOpen] = useState(false);
   const [smartPasteOpen, setSmartPasteOpen] = useState(false);
+  const appliedImportTextRef = useRef<string>('');
+
+  // Worker Gemini 기능 가용 여부 비동기 확인
+  useEffect(() => {
+    if (!workerUrl) {
+      setGeminiReady(false);
+      return;
+    }
+    let cancelled = false;
+    void fetchWorkerCapabilities(workerUrl).then((cap) => {
+      if (!cancelled) setGeminiReady(Boolean(cap.ok && cap.geminiConfigured));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [workerUrl]);
+
+  // URL mode 파라미터 변경 반영
+  useEffect(() => {
+    if (urlMode === 'memo' || urlMode === 'paste' || urlMode === 'structured') {
+      setStudioMode(urlMode);
+    }
+  }, [urlMode]);
+
+  // Apple 단축어 / URL Scheme (dresscircle://import?mode=...&text=...) 텍스트 주입
+  useEffect(() => {
+    if (!incomingImportText || appliedImportTextRef.current === incomingImportText) return;
+    appliedImportTextRef.current = incomingImportText;
+    if (urlMode === 'paste') {
+      setStudioMode('paste');
+      setPasteSeedText(incomingImportText);
+    } else {
+      setStudioMode('memo');
+      draftDirtyRef.current = true;
+      setDraft((prev) => ({
+        ...prev,
+        rawMemo: prev.rawMemo?.trim()
+          ? `${prev.rawMemo.trim()}\n\n${incomingImportText}`
+          : incomingImportText,
+      }));
+    }
+    if (searchParams.has('importText')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('importText');
+      setSearchParams(next, { replace: true });
+    }
+  }, [incomingImportText, urlMode, searchParams, setSearchParams]);
 
   // 백그라운드 Drive 동기화가 발생해도 현재 편집 중인 드래프트가 덮어씌워지지 않도록 useRef 가드 (SPEC_1 §5.3)
   const initializedKeyRef = useRef<string | null>(null);
@@ -446,6 +560,9 @@ export function ComposePage() {
   const reportValidationFailure = (message: string, fieldId?: string) => {
     setValidationError(message);
     setMobileTab('edit');
+    if (fieldId && fieldId.startsWith('review-') && studioMode !== 'structured') {
+      setStudioMode('structured');
+    }
     showToast(message, 'danger');
     if (fieldId && typeof window !== 'undefined') {
       window.setTimeout(() => {
@@ -454,7 +571,7 @@ export function ComposePage() {
           el.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
           el.focus?.({ preventScroll: true });
         }
-      }, 0);
+      }, 20);
     }
   };
 
@@ -591,6 +708,7 @@ export function ComposePage() {
 
     const performancePeriodTrimmed = (draft.performancePeriod ?? '').trim();
     const dateHintTrimmed = (draft.dateHint ?? '').trim();
+    const rawMemoTrimmed = (draft.rawMemo ?? '').trim();
 
     return {
       title: draft.title,
@@ -617,6 +735,7 @@ export function ComposePage() {
       internalThemes: draft.internalThemes,
       photoFileIds: draft.photoFileIds,
       ticket: parsedTicket.ticket,
+      rawMemo: rawMemoTrimmed || undefined,
     };
   };
 
@@ -690,11 +809,31 @@ export function ComposePage() {
     setSaving(true);
     setValidationError(null);
     try {
-      const saved = editId
-        ? await updateReview(editId, input)
-        : draftId
-          ? await publishDraftAsReview(draftId, input)
-          : await addReview(input);
+      const matchedWaitingTicket =
+        !editId && linkedWaitingTicketId
+          ? reviews.find((r) => r.id === linkedWaitingTicketId && !hasReviewBody(r)) ?? null
+          : null;
+
+      let saved: TheaterReview;
+      if (editId) {
+        saved = await updateReview(editId, input);
+      } else if (matchedWaitingTicket) {
+        // 기존 '후기 대기' 티켓 기록에 티켓 사진·좌석·결제금액을 그대로 보존한 채 본문 합체!
+        const mergedTicket = mergeTicketRecords(matchedWaitingTicket.ticket, input.ticket);
+        saved = await updateReview(matchedWaitingTicket.id, {
+          ...input,
+          showTime: input.showTime.trim() || matchedWaitingTicket.showTime,
+          runtimeMin: input.runtimeMin ?? matchedWaitingTicket.runtimeMin ?? null,
+          ticket: mergedTicket,
+        });
+        if (draftId) {
+          await deleteDraft(draftId, { keepPhotos: true });
+        }
+      } else if (draftId) {
+        saved = await publishDraftAsReview(draftId, input);
+      } else {
+        saved = await addReview(input);
+      }
 
       // 저장 성공 후에만 지연 삭제 대기 중인 기존 사진(일반 + 티켓 사진)을 Drive에서 정리
       const keptPhotoSet = new Set(getAllReviewPhotoFileIds(saved));
@@ -721,7 +860,12 @@ export function ComposePage() {
         const text = formatReviewForInstagram(saved);
         const copied = await copyTextToClipboard(text);
         if (copied) {
-          showToast('후기를 저장하고 클립보드에 복사했습니다!', 'ok');
+          showToast(
+            matchedWaitingTicket
+              ? '대기 중이던 티켓 기록에 후기를 합쳐 저장하고 클립보드에 복사했습니다!'
+              : '후기를 저장하고 클립보드에 복사했습니다!',
+            'ok',
+          );
         } else {
           showToast(
             '후기는 저장되었으나 클립보드 복사에 실패했습니다. 상세 화면에서 다시 복사해 주세요.',
@@ -729,7 +873,14 @@ export function ComposePage() {
           );
         }
       } else {
-        showToast(editId ? '관극 후기를 수정했습니다.' : '새 관극 후기를 저장했습니다.', 'ok');
+        showToast(
+          editId
+            ? '관극 후기를 수정했습니다.'
+            : matchedWaitingTicket
+              ? '대기 중이던 티켓 기록에 후기를 연결해 저장했습니다.'
+              : '새 관극 후기를 저장했습니다.',
+          'ok',
+        );
       }
 
       navigate('/');
@@ -847,7 +998,7 @@ export function ComposePage() {
     }
   };
 
-  const handleApplySmartPaste = (
+  const applyDraftPatch = (
     patch: Partial<ComposeDraftPayload>,
     mode: 'overwrite' | 'fill_empty',
   ) => {
@@ -874,7 +1025,48 @@ export function ComposePage() {
       }
       return next;
     });
+  };
+
+  const handleApplySmartPaste = (
+    patch: Partial<ComposeDraftPayload>,
+    mode: 'overwrite' | 'fill_empty',
+  ) => {
+    applyDraftPatch(patch, mode);
     showToast('붙여넣은 내용을 후기 입력 폼에 자동 채움했습니다.', 'ok');
+  };
+
+  const handleApplyTicketScanToCompose = async (payload: TicketScanApplyPayload) => {
+    const photoFileId = await handleUploadDraftPhoto(payload.croppedFile);
+    handleDraftChange((prev) => {
+      const curTicket = prev.ticket ?? createEmptyTicketDraft();
+      const mergedTicketPhotos = Array.from(
+        new Set([...curTicket.photoFileIds, photoFileId]),
+      ).slice(0, 5);
+      const mergedCast = Array.from(new Set([...curTicket.cast, ...payload.ticket.cast])).slice(
+        0,
+        40,
+      );
+      return {
+        ...prev,
+        title: payload.title || prev.title,
+        watchedDate: payload.watchedDate || prev.watchedDate,
+        dateUncertain: payload.dateUncertain ? true : prev.dateUncertain,
+        showTime: payload.showTime || prev.showTime,
+        venue: payload.venue || prev.venue,
+        runtimeMin: payload.runtimeMin || prev.runtimeMin,
+        ticket: {
+          photoFileIds: mergedTicketPhotos,
+          seat: payload.ticket.seat || curTicket.seat,
+          seatGrade: payload.ticket.seatGrade || curTicket.seatGrade,
+          price: payload.ticket.price !== '' ? payload.ticket.price : curTicket.price,
+          discountType: payload.ticket.discountType || curTicket.discountType,
+          bookingChannel: payload.ticket.bookingChannel || curTicket.bookingChannel,
+          cast: mergedCast,
+          production: payload.ticket.production || curTicket.production,
+        },
+      };
+    });
+    showToast('크롭된 티켓 사진과 인식 정보를 작성 화면에 반영했습니다.', 'ok');
   };
 
   const savedTimeText = lastDraftSavedAt ? formatTimeHm(lastDraftSavedAt) : '';
@@ -1159,31 +1351,93 @@ export function ComposePage() {
         </div>
       )}
 
-      {/* AI 다듬기 워크플로우 툴바 (2-B 프롬프트 복사 + 2-A/B 하이브리드 붙여넣기 자동 채움) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-subtle bg-surface px-4 py-2.5 shadow-card">
-        <div className="text-xs text-secondary">
-          <span className="font-bold text-primary">AI 글 다듬기 연동:</span>{' '}
-          순서 없이 적은 메모를 AI로 다듬은 뒤 복사해 오면 후기 폼이 한 번에 채워집니다.
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void handleCopyAiPrompt()}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-subtle bg-elevated px-3 py-1.5 text-xs font-bold text-primary transition-colors hover:border-spotlight/50 hover:text-spotlight"
-          >
-            <Bot className="h-3.5 w-3.5 text-spotlight" />
-            AI 다듬기용 프롬프트 복사
-          </button>
-          <button
-            type="button"
-            onClick={() => setSmartPasteOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-velvet/35 bg-velvet/10 px-3 py-1.5 text-xs font-bold text-velvet transition-colors hover:bg-velvet hover:text-white"
-          >
-            <ClipboardPaste className="h-3.5 w-3.5" />
-            AI 글 붙여넣기 자동 채움
-          </button>
-        </div>
+      {/* 3모드 글쓰기 스튜디오 전환 바 (자유 메모 · 완성본 1초 등록 · 항목별 편집) */}
+      <div
+        role="tablist"
+        aria-label="후기 작성 모드 선택"
+        className="grid grid-cols-3 gap-1.5 rounded-2xl border border-subtle bg-surface p-1.5 shadow-card"
+      >
+        {(
+          [
+            {
+              id: 'memo',
+              label: '자유 메모',
+              sub: '애플 메모장 모드',
+              icon: FileText,
+            },
+            {
+              id: 'paste',
+              label: '완성본 1초 등록',
+              sub: 'Gemini 스킬 결과',
+              icon: ClipboardPaste,
+            },
+            {
+              id: 'structured',
+              label: '항목별 편집',
+              sub: '세부 필드·옵션',
+              icon: LayoutList,
+            },
+          ] as const
+        ).map((tab) => {
+          const Icon = tab.icon;
+          const active = studioMode === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => {
+                setStudioMode(tab.id);
+                setMobileTab('edit');
+              }}
+              className={`flex flex-col items-center justify-center gap-0.5 rounded-xl px-2 py-2 text-center transition-colors sm:flex-row sm:gap-2 sm:py-2.5 ${
+                active
+                  ? 'bg-velvet text-white shadow-sm'
+                  : 'text-secondary hover:bg-elevated hover:text-primary'
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5 shrink-0" />
+              <span className="text-xs font-bold leading-tight">{tab.label}</span>
+              <span
+                className={`hidden text-[10px] font-medium xl:inline ${
+                  active ? 'text-white/80' : 'text-muted'
+                }`}
+              >
+                · {tab.sub}
+              </span>
+            </button>
+          );
+        })}
       </div>
+
+      {/* 항목별 편집 모드에서만 보조 AI 프롬프트 툴바 노출 */}
+      {studioMode === 'structured' && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-subtle bg-surface px-4 py-2.5 shadow-card">
+          <div className="text-xs text-secondary">
+            <span className="font-bold text-primary">AI 글 다듬기 연동:</span>{' '}
+            순서 없이 적은 메모를 AI로 다듬은 뒤 복사해 오면 후기 폼이 한 번에 채워집니다.
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleCopyAiPrompt()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-subtle bg-elevated px-3 py-1.5 text-xs font-bold text-primary transition-colors hover:border-spotlight/50 hover:text-spotlight"
+            >
+              <Bot className="h-3.5 w-3.5 text-spotlight" />
+              AI 다듬기용 프롬프트 복사
+            </button>
+            <button
+              type="button"
+              onClick={() => setSmartPasteOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-velvet/35 bg-velvet/10 px-3 py-1.5 text-xs font-bold text-velvet transition-colors hover:bg-velvet hover:text-white"
+            >
+              <ClipboardPaste className="h-3.5 w-3.5" />
+              AI 글 붙여넣기 자동 채움
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* 모바일 전용 작성/미리보기 세그먼트 토글 */}
       <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-subtle bg-surface p-1 lg:hidden">
@@ -1212,15 +1466,57 @@ export function ComposePage() {
       {/* 데스크톱 분할 뷰 / 모바일 탭 전환 */}
       <div className="grid gap-6 lg:grid-cols-12 lg:items-start">
         <div className={`lg:col-span-7 ${mobileTab === 'preview' ? 'hidden lg:block' : 'block'}`}>
-          <ReviewEditor
-            draft={draft}
-            onChange={handleDraftChange}
-            catalog={catalog}
-            previousReviews={previousReviews}
-            onUploadPhoto={handleUploadDraftPhoto}
-            onDeletePhoto={handleDeleteDraftPhoto}
-            onPhotoError={(msg) => showToast(msg, 'danger')}
-          />
+          {studioMode === 'memo' && (
+            <FreeMemoStudio
+              draft={draft}
+              onChange={handleDraftChange}
+              catalog={catalog}
+              workerUrl={workerUrl}
+              geminiReady={geminiReady}
+              customSkillPrompt={customSkillPrompt}
+              onOpenTicketScanner={() => setTicketScanOpen(true)}
+              onApplySkillPatch={(patch) => {
+                applyDraftPatch(patch, 'overwrite');
+                setStudioMode('structured');
+              }}
+              onSwitchToPaste={() => setStudioMode('paste')}
+              onToast={showToast}
+            />
+          )}
+
+          {studioMode === 'paste' && (
+            <FastPasteStudio
+              draft={draft}
+              reviews={reviews}
+              isEditingExisting={Boolean(editId)}
+              initialRawText={pasteSeedText}
+              workerUrl={workerUrl}
+              geminiReady={geminiReady}
+              linkedWaitingTicketId={linkedWaitingTicketId}
+              onChangeLinkedWaitingTicketId={setLinkedWaitingTicketId}
+              onApplyPatch={applyDraftPatch}
+              onChangePhotos={(nextIds) =>
+                handleDraftChange((prev) => ({ ...prev, photoFileIds: nextIds }))
+              }
+              onUploadPhoto={handleUploadDraftPhoto}
+              onDeletePhoto={handleDeleteDraftPhoto}
+              onSwitchToStructured={() => setStudioMode('structured')}
+              onToast={showToast}
+            />
+          )}
+
+          {studioMode === 'structured' && (
+            <ReviewEditor
+              draft={draft}
+              onChange={handleDraftChange}
+              catalog={catalog}
+              previousReviews={previousReviews}
+              onUploadPhoto={handleUploadDraftPhoto}
+              onDeletePhoto={handleDeleteDraftPhoto}
+              onPhotoError={(msg) => showToast(msg, 'danger')}
+              onOpenTicketScanner={() => setTicketScanOpen(true)}
+            />
+          )}
         </div>
 
         <div
@@ -1271,6 +1567,12 @@ export function ComposePage() {
         open={smartPasteOpen}
         onClose={() => setSmartPasteOpen(false)}
         onApply={handleApplySmartPaste}
+      />
+
+      <TicketScanModal
+        open={ticketScanOpen}
+        onClose={() => setTicketScanOpen(false)}
+        onApplyToCompose={handleApplyTicketScanToCompose}
       />
     </div>
   );

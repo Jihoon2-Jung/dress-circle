@@ -366,6 +366,10 @@ const baseTheaterDraftObjectSchema = z.object({
     .nullable()
     .optional()
     .transform((v) => v ?? undefined),
+  rawMemo: normalizedTextSchema(25000)
+    .nullable()
+    .optional()
+    .transform((v) => (v && v.trim().length > 0 ? v : undefined)),
   createdAt: isoDateStringSchema,
   updatedAt: isoDateStringSchema,
 });
@@ -398,6 +402,10 @@ export const theaterAppMetadataSchema = z.object({
     .nullable()
     .optional()
     .transform((v) => (v ? v : null)),
+  customSkillPrompt: normalizedTextSchema(8000)
+    .nullable()
+    .optional()
+    .transform((v) => (v && v.trim().length > 0 ? v.trim() : null)),
 });
 
 export const theaterDatabaseSchema = z

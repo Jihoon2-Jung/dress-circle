@@ -1,7 +1,7 @@
 # JH Dress Circle — iOS 네이티브 앱 개발 상세 작업지시서 (`SPEC_MOBILE_IOS`)
 
 > **문서 안내:** 본 문서는 [MOBILE_IMPLEMENTATION_PLAN.md](./MOBILE_IMPLEMENTATION_PLAN.md)의 실행 명세서이며, **AI 코딩 에이전트가 이 문서 단독으로 M1~M3을 오차 없이 구현·검증**할 수 있도록 파일별 정확한 경로, 심볼명, 전체 코드, 기존 파일 수정 지점, 함정(Pitfalls) 및 검증 명령을 정의합니다.
-> - **상태:** **Phase 1~4 (M1~M3 구현 전체) 완료 · M4 운영 설정 및 실기기 검증 + 티켓 슬롯·모바일 `<select>` 오버플로 수정·iOS CI Python venv Pillow 보완 완료** (`npm run typecheck` 0오류 · Vitest 11스위트 101건 + Python 10건 = 111건 통과 · 웹 PWA + Capacitor 듀얼 빌드 통과)
+> - **상태 (2026-12-29):** **Phase 1~4 (M1~M3 구현 전체) 완료 + M4 운영 설정 및 실기기 검증 + 티켓 스캔/크롭(Capacitor Camera 8.1+ `takePhoto`/`chooseFromGallery`) + Apple 단축어 `dresscircle://` 커스텀 URL Scheme 등록 완료** (`npm run typecheck` 0오류 · Vitest 12스위트 118건 + Worker 6건 + Python 10건 = 134건 통과 · 웹 PWA + Capacitor + Worker 듀얼 빌드 통과)
 > - **연관 문서:** [MOBILE_IMPLEMENTATION_PLAN.md](./MOBILE_IMPLEMENTATION_PLAN.md) · [SPEC_1_UI_ARCH.md](./SPEC_1_UI_ARCH.md) · [SPEC_2_DATA_EXEC.md](./SPEC_2_DATA_EXEC.md)
 
 ---
@@ -19,8 +19,8 @@
 | **네이티브 Google 인증** | 경량 커스텀 로컬 플러그인 `GoogleDriveAuth` + `GoogleSignIn-iOS` (`upToNextMajorVersion` `10.0.0`) |
 | **OAuth Scope** | `https://www.googleapis.com/auth/drive.file` |
 | **Google Cloud 프로젝트** | 기존 웹앱(`VITE_GOOGLE_CLIENT_ID`)과 **동일 프로젝트** + 동의 화면 **프로덕션(Production) 게시** |
-| **사진 첨부 전략** | **앨범 다중 선택 전용** (`Camera.chooseFromGallery()`, 최대 10장, `targetWidth/Height: 1024`, `quality: 92`) |
-| **클립보드 브릿지** | `@capacitor/clipboard` (`UIPasteboard` 쓰기·읽기 분기) |
+| **사진 첨부 · 티켓 스캔 전략** | 일반 후기 다중 사진: `Camera.chooseFromGallery()` (최대 10장, `1024px`) · 실물 티켓 스캔: `Camera.takePhoto()` / `Camera.chooseFromGallery({ limit: 1 })` (`2048px` → 앱 내 4꼭짓점 원근 보정 후 `1024px` WebP 저장, 레거시 `getPhoto`/`pickImages` 미사용) |
+| **클립보드 · URL Scheme 브릿지** | `@capacitor/clipboard` (`UIPasteboard`) + `Info.plist` `CFBundleURLTypes:1` `dresscircle://` (`import?mode=memo|paste&text=...`, `scan`) · `initAppUrlOpenListener` |
 | **Worker CORS** | `ALLOWED_ORIGINS`에 `capacitor://localhost,https://localhost` 포함 |
 | **Mac / CI 빌드 환경** | Intel Mac(`x86_64`) → 로컬 Xcode 미설치, **GitHub Actions (`xcode-27`) 무서명 `.ipa` 빌드** + Sideloadly/SideStore 무료 서명 |
 
@@ -1658,8 +1658,8 @@ class DressCircleViewController: CAPBridgeViewController {
 | `CFBundleLocalizations` | `<array><string>ko</string><string>en</string></array>` |
 | `CFBundleDisplayName` | `Dress Circle` |
 | `GIDClientID` | `$(GOOGLE_IOS_CLIENT_ID)` |
-| `CFBundleURLTypes` | `CFBundleTypeRole = Editor`, `CFBundleURLSchemes = ["$(GOOGLE_IOS_REVERSED_CLIENT_ID)"]` |
-| `NSCameraUsageDescription` | `관극 사진 첨부 모듈 호환성을 위해 카메라 접근 권한 설명이 포함됩니다.` *(iOS `@capacitor/camera@8` 필수 검증 키 — 미등록 시 앨범 선택도 즉시 reject됨!)* |
+| `CFBundleURLTypes` | `:0` `CFBundleTypeRole = Editor`, `CFBundleURLSchemes = ["$(GOOGLE_IOS_REVERSED_CLIENT_ID)"]` (Google OAuth 콜백 · iOS CI 검증 대상) · `:1` `CFBundleURLName = com.jihoon.dresscircle.deeplink`, `CFBundleURLSchemes = ["dresscircle"]` (Apple 단축어·메모장 연동) |
+| `NSCameraUsageDescription` | `실물 공연 티켓을 촬영해 원근 보정(크롭) 및 자동 텍스트 인식으로 관극 기록에 저장하기 위해 카메라 접근 권한이 필요합니다.` *(iOS `@capacitor/camera@8` 필수 검증 키)* |
 | `NSPhotoLibraryUsageDescription` | `앨범에서 티켓·커튼콜 등 관극 사진을 여러 장 선택해 후기에 첨부하기 위해 사진 라이브러리 접근 권한이 필요합니다.` |
 | `NSPhotoLibraryAddUsageDescription` | `선택한 관극 사진을 처리하기 위해 사진 라이브러리 쓰기 권한 설명이 필요합니다.` *(iOS `@capacitor/camera@8` 필수 검증 키 3종 중 하나)* |
 | `UIViewControllerBasedStatusBarAppearance` | `<true/>` |

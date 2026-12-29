@@ -6,6 +6,7 @@ import {
   KeyRound,
   Moon,
   PenSquare,
+  ScanLine,
   Search,
   Settings,
   Sun,
@@ -16,7 +17,11 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { ConflictModal } from '@/components/common/ConflictModal';
 import { SyncBadge } from '@/components/common/SyncBadge';
 import { ToastBar } from '@/components/common/ToastBar';
-import { initAndroidBackButton, initAppLifecycleListeners } from '@/services/native/nativeBridge';
+import {
+  initAndroidBackButton,
+  initAppLifecycleListeners,
+  initAppUrlOpenListener,
+} from '@/services/native/nativeBridge';
 import { useTheaterStore } from '@/store/useTheaterStore';
 
 const NAV_ITEMS = [
@@ -70,11 +75,12 @@ export function AppShell({ children }: AppShellProps) {
     };
   }, [syncOnForegroundResume]);
 
-  // 포그라운드 복귀(iOS appStateChange / 웹 visibilitychange) 및 Android 뒤로가기 선행 호환
+  // 포그라운드 복귀(iOS appStateChange / 웹 visibilitychange), Android 뒤로가기, iOS dresscircle:// 딥링크 수신
   useEffect(() => {
     let active = true;
     let cleanupBack: (() => void) | undefined;
     let cleanupLifecycle: (() => void) | undefined;
+    let cleanupDeepLink: (() => void) | undefined;
 
     void initAndroidBackButton({
       getPathname: () => pathnameRef.current,
@@ -95,10 +101,24 @@ export function AppShell({ children }: AppShellProps) {
       else fn();
     });
 
+    void initAppUrlOpenListener((action) => {
+      if (action.action === 'scan') {
+        navigate('/?scan=1');
+        return;
+      }
+      navigate(`/compose?mode=${action.mode}`, {
+        state: { importText: action.text },
+      });
+    }).then((fn) => {
+      if (active) cleanupDeepLink = fn;
+      else fn();
+    });
+
     return () => {
       active = false;
       cleanupBack?.();
       cleanupLifecycle?.();
+      cleanupDeepLink?.();
     };
   }, [navigate, showToast, syncOnForegroundResume]);
 
@@ -231,6 +251,16 @@ export function AppShell({ children }: AppShellProps) {
                 title={theme === 'dark' ? '라이트 테마' : '다크 테마'}
               >
                 {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate('/?scan=1')}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-spotlight/35 bg-spotlight/10 text-spotlight transition-colors hover:bg-spotlight/20"
+                aria-label="실물 티켓 스캔"
+                title="실물 티켓 촬영 · 원근 크롭 · OCR"
+              >
+                <ScanLine className="h-4 w-4" />
               </button>
 
               {!isOnCompose && (

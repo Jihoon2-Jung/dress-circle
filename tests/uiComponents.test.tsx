@@ -88,7 +88,7 @@ describe('UI 컴포넌트 통합 테스트 (ComposePage & ReviewsPage)', () => {
   it('ComposePage에서 9단 구조 입력 및 해시태그 생략 토글이 실시간 인스타 미리보기에 즉시 반영된다', async () => {
     const user = userEvent.setup();
     render(
-      <MemoryRouter initialEntries={['/compose']}>
+      <MemoryRouter initialEntries={['/compose?mode=structured']}>
         <ComposePage />
       </MemoryRouter>,
     );
@@ -367,7 +367,7 @@ describe('UI 컴포넌트 통합 테스트 (ComposePage & ReviewsPage)', () => {
   it('ComposePage에서 AI 글 붙여넣기 자동 채움 모달이 JSON을 읽어 9단 폼과 미리보기를 채운다', async () => {
     const user = userEvent.setup();
     render(
-      <MemoryRouter initialEntries={['/compose']}>
+      <MemoryRouter initialEntries={['/compose?mode=structured']}>
         <ComposePage />
       </MemoryRouter>,
     );
@@ -599,7 +599,7 @@ describe('UI 컴포넌트 통합 테스트 (ComposePage & ReviewsPage)', () => {
 
   it('1-A: 모바일 날짜 입력 겹침 방지를 위해 12컬럼 비대칭(7:5 / 6:6) · min-w-0 · 통일 높이 클래스를 적용한다', () => {
     render(
-      <MemoryRouter initialEntries={['/compose']}>
+      <MemoryRouter initialEntries={['/compose?mode=structured']}>
         <ComposePage />
       </MemoryRouter>,
     );
@@ -638,7 +638,7 @@ describe('UI 컴포넌트 통합 테스트 (ComposePage & ReviewsPage)', () => {
   it('2-C: 제목·공연장 없이 임시저장 후 ReviewsPage 이어쓰기 배너 확인 및 정식 저장 시 원자적으로 이동한다', async () => {
     const user = userEvent.setup();
     const { unmount } = render(
-      <MemoryRouter initialEntries={['/compose']}>
+      <MemoryRouter initialEntries={['/compose?mode=structured']}>
         <ComposePage />
       </MemoryRouter>,
     );
@@ -1172,7 +1172,7 @@ describe('UI 컴포넌트 통합 테스트 (ComposePage & ReviewsPage)', () => {
 
     // 3. ComposePage 부록 입력 항목 안정 key (이동·삭제 시 DOM 노드 보존)
     render(
-      <MemoryRouter initialEntries={['/compose']}>
+      <MemoryRouter initialEntries={['/compose?mode=structured']}>
         <ComposePage />
       </MemoryRouter>,
     );

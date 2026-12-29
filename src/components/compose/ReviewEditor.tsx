@@ -5,6 +5,7 @@ import {
   ImagePlus,
   Lock,
   Plus,
+  ScanLine,
   Sparkles,
   Ticket,
   Trash2,
@@ -32,6 +33,7 @@ interface ReviewEditorProps {
   onUploadPhoto: (file: File) => Promise<string>;
   onDeletePhoto: (fileId: string) => Promise<void>;
   onPhotoError?: (message: string) => void;
+  onOpenTicketScanner?: () => void;
 }
 
 const RECOMMENDATION_OPTIONS: Array<{ value: RecommendationStatus; label: string }> = [
@@ -74,6 +76,7 @@ export function ReviewEditor({
   onUploadPhoto,
   onDeletePhoto,
   onPhotoError,
+  onOpenTicketScanner,
 }: ReviewEditorProps) {
   const [hashtagInput, setHashtagInput] = useState('');
   const [themeInput, setThemeInput] = useState('');
@@ -919,19 +922,32 @@ export function ReviewEditor({
               <p className="text-[11px] text-secondary">
                 좌석·결제 금액·예매처 등 티켓 정보는 앱 내부 기록 전용이며 복사 텍스트에는 포함되지 않습니다.
               </p>
-              <button
-                type="button"
-                disabled={uploadingTicketPhoto || ticketPhotoIds.length >= 5}
-                onClick={() => void handlePickTicketPhotos()}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-spotlight/40 bg-spotlight/10 px-3 py-1.5 text-xs font-bold text-spotlight hover:bg-spotlight/20 disabled:opacity-50"
-              >
-                <ImagePlus className="h-3.5 w-3.5" />
-                {uploadingTicketPhoto
-                  ? '업로드 중...'
-                  : ticketPhotoIds.length >= 5
-                    ? '티켓 사진 최대 5장'
-                    : '티켓 사진 추가'}
-              </button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {onOpenTicketScanner && ticketPhotoIds.length < 5 && (
+                  <button
+                    type="button"
+                    disabled={uploadingTicketPhoto}
+                    onClick={onOpenTicketScanner}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-velvet px-3 py-1.5 text-xs font-bold text-white hover:bg-velvet-hover disabled:opacity-50"
+                  >
+                    <ScanLine className="h-3.5 w-3.5" />
+                    티켓 스캔 · OCR
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={uploadingTicketPhoto || ticketPhotoIds.length >= 5}
+                  onClick={() => void handlePickTicketPhotos()}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-spotlight/40 bg-spotlight/10 px-3 py-1.5 text-xs font-bold text-spotlight hover:bg-spotlight/20 disabled:opacity-50"
+                >
+                  <ImagePlus className="h-3.5 w-3.5" />
+                  {uploadingTicketPhoto
+                    ? '업로드 중...'
+                    : ticketPhotoIds.length >= 5
+                      ? '티켓 사진 최대 5장'
+                      : '티켓 사진 추가'}
+                </button>
+              </div>
             </div>
 
             {ticketPhotoIds.length > 0 && (

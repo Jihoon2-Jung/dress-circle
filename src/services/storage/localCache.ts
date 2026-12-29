@@ -77,6 +77,7 @@ export interface ComposeDraftPayload {
   internalThemes: string[];
   photoFileIds: string[];
   ticket?: ComposeTicketDraftPayload;
+  rawMemo?: string;
 }
 
 export interface ComposeDraftRecord {

@@ -5,11 +5,15 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/worker.test.mts"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.0.0",
     "typescript": "^5.8.3",
     "wrangler": "^4.10.0"
+  },
+  "dependencies": {
+    "@google/genai": "^3.12.0"
   }
 }
