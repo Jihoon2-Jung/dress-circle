@@ -18,12 +18,14 @@ import { BottomSheet } from '@/components/common/BottomSheet';
 import { PhotoLightbox, ReviewPhotoThumb } from '@/components/common/PhotoLightbox';
 import { SortablePhotoGrid } from '@/components/common/SortablePhotoGrid';
 import { SimilarReviewsPanel } from '@/components/reviews/SimilarReviewsPanel';
+import { UncertainDateHelperPanel } from '@/components/reviews/UncertainDateHelperPanel';
 import { getRewatchHistory } from '@/services/analytics/archiveCalculator';
 import { copyTextToClipboard } from '@/services/formatter/clipboard';
 import {
   formatDisplayWatchMeta,
   formatReviewForInstagram,
 } from '@/services/formatter/instagramFormatter';
+import { useTheaterStore } from '@/store/useTheaterStore';
 import {
   formatTicketPrice,
   hasReviewBody,
@@ -78,11 +80,17 @@ export function ReviewDetailSheet({
   onCopied,
   onCopyFailed,
 }: ReviewDetailSheetProps) {
+  const updateReviewSeatNote = useTheaterStore((s) => s.updateReviewSeatNote);
+  const showToast = useTheaterStore((s) => s.showToast);
+
   const [lightboxFileId, setLightboxFileId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [reorderingPhotos, setReorderingPhotos] = useState(false);
   const [draftPhotoOrder, setDraftPhotoOrder] = useState<string[]>([]);
   const [savingPhotoOrder, setSavingPhotoOrder] = useState(false);
+  const [editingSeatNote, setEditingSeatNote] = useState(false);
+  const [seatNoteInput, setSeatNoteInput] = useState('');
+  const [savingSeatNote, setSavingSeatNote] = useState(false);
   const copiedTimerRef = useRef<number | null>(null);
 
   const reviewPhotoIdsKey = (review?.photoFileIds ?? []).join(',');
@@ -91,11 +99,13 @@ export function ReviewDetailSheet({
     setCopied(false);
     setReorderingPhotos(false);
     setDraftPhotoOrder(review?.photoFileIds ?? []);
+    setEditingSeatNote(false);
+    setSeatNoteInput(review?.ticket?.seatNote ?? '');
     if (copiedTimerRef.current !== null) {
       window.clearTimeout(copiedTimerRef.current);
       copiedTimerRef.current = null;
     }
-  }, [review?.id, reviewPhotoIdsKey]);
+  }, [review?.id, reviewPhotoIdsKey, review?.ticket?.seatNote]);
 
   useEffect(() => {
     return () => {
@@ -274,6 +284,11 @@ export function ReviewDetailSheet({
                   </p>
                 </div>
               )}
+              <UncertainDateHelperPanel
+                review={review}
+                allReviews={allReviews}
+                onSelectReview={onSelectReview}
+              />
             </div>
           )}
 
@@ -431,6 +446,83 @@ export function ReviewDetailSheet({
                   )}
                 </dl>
               )}
+
+              {/* 좌석 시야 메모 (인라인 빠른 기록 · 티켓북 도감 연동) */}
+              <div className="border-t border-spotlight/20 pt-2.5">
+                {editingSeatNote ? (
+                  <div className="space-y-2">
+                    <textarea
+                      aria-label="좌석 시야 메모 편집"
+                      rows={2}
+                      maxLength={400}
+                      value={seatNoteInput}
+                      onChange={(e) => setSeatNoteInput(e.target.value)}
+                      placeholder="예: 1층 B구역 5열 단차 우수, 무대 중앙 직관"
+                      className="w-full rounded-xl border border-subtle bg-surface px-3 py-2 text-base text-primary placeholder:text-muted focus:border-velvet focus:outline-none sm:text-xs"
+                    />
+                    <div className="flex justify-end gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingSeatNote(false);
+                          setSeatNoteInput(ticket.seatNote ?? '');
+                        }}
+                        className="rounded-lg border border-subtle bg-surface px-2.5 py-1 text-[11px] font-semibold text-secondary"
+                      >
+                        취소
+                      </button>
+                      <button
+                        type="button"
+                        disabled={savingSeatNote}
+                        onClick={async () => {
+                          if (savingSeatNote) return;
+                          setSavingSeatNote(true);
+                          try {
+                            await updateReviewSeatNote(review.id, seatNoteInput);
+                            setEditingSeatNote(false);
+                            showToast('좌석 시야 메모를 저장했습니다.', 'ok');
+                          } catch (err) {
+                            showToast(
+                              err instanceof Error
+                                ? err.message
+                                : '시야 메모 저장 중 오류가 발생했습니다.',
+                              'danger',
+                            );
+                          } finally {
+                            setSavingSeatNote(false);
+                          }
+                        }}
+                        className="rounded-lg bg-velvet px-3 py-1 text-[11px] font-bold text-white hover:bg-velvet-hover disabled:opacity-50"
+                      >
+                        {savingSeatNote ? '저장 중...' : '시야 메모 저장'}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-start justify-between gap-2 text-xs">
+                    <div className="min-w-0 flex-1">
+                      <span className="font-semibold text-muted">좌석 시야 메모</span>
+                      {ticket.seatNote ? (
+                        <p className="mt-0.5 whitespace-pre-line text-primary">{ticket.seatNote}</p>
+                      ) : (
+                        <p className="mt-0.5 text-[11px] text-muted">
+                          아직 기록된 시야 메모가 없습니다.
+                        </p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSeatNoteInput(ticket.seatNote ?? '');
+                        setEditingSeatNote(true);
+                      }}
+                      className="shrink-0 rounded-lg border border-subtle bg-surface px-2.5 py-1 text-[11px] font-bold text-secondary hover:border-spotlight/40 hover:text-primary"
+                    >
+                      {ticket.seatNote ? '시야 수정' : '시야 메모 남기기'}
+                    </button>
+                  </div>
+                )}
+              </div>
             </section>
           ) : (
             (onQuickAddTicketPhotos || onScanTicketForReview) && (

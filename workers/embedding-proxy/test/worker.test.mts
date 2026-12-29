@@ -6,7 +6,10 @@ import worker, {
   isPlaceholderGeminiApiKey,
   resolveGeminiModel,
   sanitizeAiReviewPatch,
+  sanitizeArchiveQaResult,
+  sanitizeDateClueResult,
   sanitizeTicketOcrResult,
+  sanitizeYearlyRecapResult,
   type Env,
 } from '../src/index.ts';
 
@@ -122,7 +125,61 @@ test('sanitizeAiReviewPatch strips forbidden rating keys and normalizes prefixes
   assert.equal('score' in patch, false);
 });
 
-test('Worker GET /health reports geminiConfigured and capabilities accurately', async () => {
+test('Phase 2 sanitizers enforce grounded review IDs, valid calendar dates, and zero rating fields', () => {
+  const allowedQa = new Map([['r-1', { title: '벚꽃동산', watchedDate: '2026-11-12' }]]);
+  const qa = sanitizeArchiveQaResult(
+    {
+      answer: '벚꽃동산에서 조명 연출이 돋보였습니다.',
+      rating: 5,
+      citations: [
+        { reviewId: 'r-1', title: '변조된 제목', watchedDate: '2000-01-01', reason: '조명 비평' },
+        { reviewId: 'hallucinated-999', title: '없는 작품', watchedDate: '2026-01-01', reason: '환각' },
+      ],
+      followUpQuestions: ['재관람 차이는?', '재관람 차이는?'],
+    },
+    allowedQa,
+  );
+  assert.equal(qa.citations.length, 1);
+  assert.equal(qa.citations[0].title, '벚꽃동산');
+  assert.equal(qa.citations[0].watchedDate, '2026-11-12');
+  assert.deepEqual(qa.followUpQuestions, ['재관람 차이는?']);
+  assert.equal('rating' in qa, false);
+
+  const allowedRecap = new Map([['r-1', { title: '벚꽃동산' }]]);
+  const recap = sanitizeYearlyRecapResult(
+    {
+      headline: '가을 극장의 기억',
+      seasonKeywords: ['#상실', '조명연출', '#상실'],
+      tastePortrait: '밀도 높은 한 해였습니다.',
+      memorableMoments: [
+        { reviewId: 'r-1', title: '다른 이름', highlight: '유리 벽면' },
+        { reviewId: 'ghost-id', title: '없는 작품', highlight: '무시됨' },
+      ],
+      nextYearWish: '내년에도 극장에서.',
+      score: 95,
+    },
+    allowedRecap,
+  );
+  assert.deepEqual(recap.seasonKeywords, ['상실', '조명연출']);
+  assert.equal(recap.memorableMoments.length, 1);
+  assert.equal(recap.memorableMoments[0].title, '벚꽃동산');
+  assert.equal('score' in recap, false);
+
+  const clue = sanitizeDateClueResult({
+    summary: '주말 낮공 후보를 정리했습니다.',
+    candidates: [
+      { date: '2010-08-21', confidence: 'high', reason: '토요일 15:00 회차' },
+      { date: '2010-02-30', confidence: 'high', reason: '유효하지 않은 달력 날짜' },
+      { date: '2010-08-21', confidence: 'low', reason: '중복 날짜' },
+    ],
+    nextSteps: ['인터파크 메일 확인'],
+    searchQueries: ['플레이DB 연극 캐스팅'],
+  });
+  assert.equal(clue.candidates.length, 1);
+  assert.equal(clue.candidates[0].date, '2010-08-21');
+});
+
+test('Worker GET /health reports geminiConfigured and Phase 1+2 capabilities accurately', async () => {
   const resOff = await worker.fetch(
     new Request('https://worker.test/health', { method: 'GET' }),
     makeEnv({ GEMINI_API_KEY: '' }),
@@ -151,29 +208,34 @@ test('Worker GET /health reports geminiConfigured and capabilities accurately', 
     'ticket-ocr',
     'parse-review',
     'run-skill',
+    'archive-qa',
+    'yearly-recap',
+    'date-clue',
   ]);
 });
 
-test('Worker enforces X-App-Client-Key (401) and rejects missing/placeholder GEMINI_API_KEY (503) on /ticket-ocr', async () => {
-  const unauthRes = await worker.fetch(
-    new Request('https://worker.test/ticket-ocr', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-App-Client-Key': 'wrong-key' },
-      body: JSON.stringify({ imageBase64: 'AAAA', mimeType: 'image/webp' }),
-    }),
-    makeEnv({ GEMINI_API_KEY: 'AIzaSyValidMockKey1234567890' }),
-  );
-  assert.equal(unauthRes.status, 401);
+test('Worker enforces X-App-Client-Key (401) and rejects missing/placeholder GEMINI_API_KEY (503) on Phase 1 & 2 AI endpoints', async () => {
+  for (const path of ['/ticket-ocr', '/ai/archive-qa', '/ai/yearly-recap', '/ai/date-clue']) {
+    const unauthRes = await worker.fetch(
+      new Request(`https://worker.test${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-App-Client-Key': 'wrong-key' },
+        body: JSON.stringify({}),
+      }),
+      makeEnv({ GEMINI_API_KEY: 'AIzaSyValidMockKey1234567890' }),
+    );
+    assert.equal(unauthRes.status, 401, `Expected 401 on ${path}`);
 
-  const unconfiguredRes = await worker.fetch(
-    new Request('https://worker.test/ticket-ocr', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-App-Client-Key': 'secret-client-key' },
-      body: JSON.stringify({ imageBase64: 'AAAA', mimeType: 'image/webp' }),
-    }),
-    makeEnv({ GEMINI_API_KEY: 'YOUR_API_KEY_PLACEHOLDER' }),
-  );
-  assert.equal(unconfiguredRes.status, 503);
-  const unconfiguredBody = (await unconfiguredRes.json()) as { code: string };
-  assert.equal(unconfiguredBody.code, 'ERR_GEMINI_NOT_CONFIGURED');
+    const unconfiguredRes = await worker.fetch(
+      new Request(`https://worker.test${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-App-Client-Key': 'secret-client-key' },
+        body: JSON.stringify({}),
+      }),
+      makeEnv({ GEMINI_API_KEY: 'YOUR_API_KEY_PLACEHOLDER' }),
+    );
+    assert.equal(unconfiguredRes.status, 503, `Expected 503 on ${path}`);
+    const unconfiguredBody = (await unconfiguredRes.json()) as { code: string };
+    assert.equal(unconfiguredBody.code, 'ERR_GEMINI_NOT_CONFIGURED');
+  }
 });

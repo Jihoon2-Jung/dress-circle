@@ -164,6 +164,7 @@ const baseTicketRecordObjectSchema = z.object({
       return cleaned.length > 0 ? cleaned : undefined;
     }),
   production: optionalNullableShortString(120),
+  seatNote: optionalNullableShortString(400),
 });
 
 export const ticketRecordSchema = z
@@ -188,7 +189,8 @@ export const ticketRecordSchema = z
         ticket.discountType ||
         ticket.bookingChannel ||
         (ticket.cast && ticket.cast.length > 0) ||
-        ticket.production,
+        ticket.production ||
+        ticket.seatNote,
     );
     return hasAny ? ticket : undefined;
   });

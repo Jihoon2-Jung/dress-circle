@@ -1,4 +1,5 @@
 import {
+  BarChart3,
   Building2,
   Calendar,
   ChevronDown,
@@ -14,7 +15,9 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { ArchiveAiStudio } from '@/components/archive/ArchiveAiStudio';
+import { TicketbookSection } from '@/components/archive/TicketbookSection';
 import {
   computeArchiveStats,
   type EntityCategory,
@@ -25,6 +28,7 @@ import { DEFAULT_SEARCH_FILTER, useTheaterStore } from '@/store/useTheaterStore'
 
 const INITIAL_VENUES_COUNT = 10;
 
+type ArchiveViewTab = 'stats' | 'ticketbook' | 'ai';
 type VenueViewMode = 'tree' | 'hall';
 type InsightTab = 'themes' | 'entities' | 'schedule';
 type EntityRoleFilter = 'all' | EntityCategory;
@@ -48,9 +52,24 @@ function matchesComplexGroup(group: VenueComplexGroup, query: string): boolean {
 
 export function ArchivePage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const reviews = useTheaterStore((s) => s.db?.reviews ?? []);
   const setSearchFilter = useTheaterStore((s) => s.setSearchFilter);
   const resetSearchFilter = useTheaterStore((s) => s.resetSearchFilter);
+
+  const rawTab = searchParams.get('tab');
+  const activeTab: ArchiveViewTab =
+    rawTab === 'ticketbook' || rawTab === 'ai' ? rawTab : 'stats';
+
+  const handleSelectArchiveTab = (nextTab: ArchiveViewTab) => {
+    const next = new URLSearchParams(searchParams);
+    if (nextTab === 'stats') {
+      next.delete('tab');
+    } else {
+      next.set('tab', nextTab);
+    }
+    setSearchParams(next, { replace: true });
+  };
 
   const [monthlyYearScope, setMonthlyYearScope] = useState<string>('all');
 
@@ -170,13 +189,58 @@ export function ArchivePage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-lg font-bold tracking-tight text-primary sm:text-xl">관극 아카이브</h1>
-        <p className="mt-0.5 text-xs text-secondary">
-          각 연도·공연장·테마·N차 항목을 클릭하면 해당 후기 목록으로 즉시 이동합니다.
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-lg font-bold tracking-tight text-primary sm:text-xl">관극 아카이브</h1>
+          <p className="mt-0.5 text-xs text-secondary">
+            관극 통계, 티켓북·좌석 시야·지출 분석, 내 아카이브 AI Q&amp;A와 연간 리캡을 한곳에서 탐색합니다.
+          </p>
+        </div>
+
+        <div
+          role="tablist"
+          aria-label="아카이브 보기 모드"
+          className="inline-flex flex-wrap gap-1 rounded-2xl border border-subtle bg-surface p-1 shadow-card"
+        >
+          {(
+            [
+              ['stats', '관극 통계', BarChart3],
+              ['ticketbook', '티켓북 · 시야 · 지출', Ticket],
+              ['ai', 'AI 질문 · 연간 리캡', Sparkles],
+            ] as Array<[ArchiveViewTab, string, typeof BarChart3]>
+          ).map(([id, label, Icon]) => {
+            const active = activeTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => handleSelectArchiveTab(id)}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-colors ${
+                  active
+                    ? 'bg-velvet text-white shadow-sm'
+                    : 'text-secondary hover:bg-elevated hover:text-primary'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                {label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
+      {activeTab === 'ticketbook' && (
+        <TicketbookSection reviews={reviews} onOpenReview={openSpecificReview} />
+      )}
+
+      {activeTab === 'ai' && (
+        <ArchiveAiStudio reviews={reviews} onOpenReview={openSpecificReview} />
+      )}
+
+      {activeTab === 'stats' && (
+        <>
       {/* 상단 4 KPI */}
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <button
@@ -1024,6 +1088,8 @@ export function ArchivePage() {
           </div>
         )}
       </section>
+        </>
+      )}
     </div>
   );
 }

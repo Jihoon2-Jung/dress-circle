@@ -1123,6 +1123,24 @@ export function ReviewEditor({
                 </div>
               )}
             </div>
+
+            <div className="space-y-1.5 border-t border-subtle pt-3">
+              <label
+                htmlFor="review-ticket-seat-note"
+                className="block text-xs font-semibold text-secondary"
+              >
+                좌석 시야 · 단차 메모 (티켓북 도감용 · 복사 미포함)
+              </label>
+              <textarea
+                id="review-ticket-seat-note"
+                rows={2}
+                maxLength={400}
+                value={ticketDraft.seatNote ?? ''}
+                onChange={(e) => updateTicketField('seatNote', e.target.value)}
+                placeholder="예: 1층 B구역 5열 단차 우수, 무대 중앙 직관 · 오페라글라스 불필요"
+                className="w-full rounded-xl border border-subtle bg-elevated/60 px-3 py-2 text-base leading-relaxed text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none sm:text-sm"
+              />
+            </div>
           </div>
         )}
       </section>

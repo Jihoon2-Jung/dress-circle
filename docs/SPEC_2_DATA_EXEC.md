@@ -37,6 +37,8 @@ export interface TicketRecord {
   cast?: string[];
   /** 티켓에 실제로 인쇄된 극단·제작사 */
   production?: string;
+  /** 좌석 시야·단차·객석 체감 메모 (인스타 복사 미포함 · 최대 400자) */
+  seatNote?: string;
 }
 
 export interface TheaterReview {
@@ -176,10 +178,13 @@ export interface TheaterDatabase {
   * 응답: `{ "model": "@cf/baai/bge-m3", "dims": 1024, "embeddings": [[...], ...] }`
 * **Gemini API 확장 엔드포인트 (`@google/genai` Interactions API, `store: false`, `thinking_level: 'low'`):**
   * **비용 가드레일:** 기본 정밀 모델 `gemini-helium` (`GEMINI_MODEL`) 및 절약 모델 `gemini-3.5-flash-lite` (`GEMINI_LITE_MODEL`)만 허용하며, 환경변수로 `carbon`/`neon` 계열 고가 모델이 지정되더라도 `resolveGeminiModel`이 안전 기본값으로 강제 폴백한다.
-  * **`GET /health`:** 임베딩 모델 정보와 함께 `geminiConfigured`, `geminiDefaultModel`, `geminiLiteModel`, `capabilities` (`['embed', 'ticket-ocr', 'parse-review', 'run-skill']`)를 반환한다.
+  * **`GET /health`:** 임베딩 모델 정보와 함께 `geminiConfigured`, `geminiDefaultModel`, `geminiLiteModel`, `capabilities` (`['embed', 'ticket-ocr', 'parse-review', 'run-skill', 'archive-qa', 'yearly-recap', 'date-clue']`)를 반환한다.
   * **`POST /ticket-ocr`:** 크롭된 티켓 이미지(WebP/JPEG/PNG, 최대 2.5MB)에서 작품명·관람일·시간·공연장·좌석·등급·실결제금액·할인명·예매처·출연진·제작사만 구조화 JSON으로 추출하고, 서버 측 `sanitizeTicketOcrResult`가 개인정보(예매자명·전화번호·예매번호·바코드·카드번호)와 별점 필드를 이중 제거한다.
   * **`POST /ai/parse-review`:** 이미 완성된 외부 Gemini 스킬 출력문을 **원문 1글자도 수정·요약하지 않고** 구조화 슬롯(`title`, `oneLiner`, `critique.*`, `recommendation`, `postscripts`, `hashtags`, `internalThemes`)으로 정밀 분해한다(`sanitizeAiReviewPatch`).
   * **`POST /ai/run-skill`:** 자유 메모 + 티켓 컨텍스트에 사용자의 `customSkillPrompt`(또는 기본 9단 정리 지침)를 적용해 구조화 초안 패치를 반환한다.
+  * **`POST /ai/archive-qa` (Phase 2 B-3):** 클라이언트 하이브리드 RAG(`selectArchiveQaCandidates`)가 선별한 상위 근거 기록만 바탕으로 답변·출처(`citations`)·후속 질문을 반환하며, `sanitizeArchiveQaResult`가 입력 `reviewId`에 없는 환각 출처와 별점 필드를 제거한다.
+  * **`POST /ai/yearly-recap` (Phase 2 B-4):** 연간 통계와 기록 요약을 바탕으로 에디토리얼 헤드라인·키워드·취향 회고·기억에 남는 순간(`memorableMoments`, 입력 `reviewId` 검증)·내년 한마디를 생성한다(`sanitizeYearlyRecapResult`).
+  * **`POST /ai/date-clue` (Phase 2 B-5):** 날짜 미확정 티켓의 공연기간·회차·힌트·인접 확정 기록을 분석해 유효 달력 후보 날짜(`candidates`)·조사 체크리스트·검색어를 정리한다(`sanitizeDateClueResult`).
 * **보안:**
   * `GEMINI_API_KEY`는 Cloudflare Worker Secret(`npx wrangler secret put GEMINI_API_KEY`)에만 보관하며 Git·클라이언트 번들에 절대 포함하지 않는다. 미설정·플레이스홀더 키 입력 시 `503 ERR_GEMINI_NOT_CONFIGURED`를 반환하고 앱은 0원 로컬 기능으로 정상 폴백한다.
   * `wrangler.toml` / Cloudflare 환경변수 `ALLOWED_ORIGINS`로 본인 GitHub Pages 도메인 + `http://localhost:*` / `http://127.0.0.1:*` + Capacitor 모바일 출처(`capacitor://localhost`, `https://localhost`)만 CORS 허용.
@@ -215,7 +220,7 @@ export interface TheaterEmbeddingIndex {
 1. **로컬 어휘 점수 (`lexicalScore`, `0 ~ 1`):**
    * 텍스트 정규화(`normalizeKoreanText`: 소문자, 특수문자 제거, NFC, 공백 압축 버전 + 원문 버전 + 한글 초성 추출 버전 `extractInitialConsonants`).
    * **필드별 가중치:**
-     * `title` (`1.0`) > `selectionReason` (`0.85`) > `oneLiner` / `internalThemes` (`0.75`) > `venue` (`0.7`) > `critique.*` (`0.55`) > `recommendation` (`0.5`) / `ticketMeta` (`0.5`, 좌석·좌석등급·권종·예매처·제작사·티켓 기재 출연진) > `postscripts` (`0.45`) > `hashtags` (`0.4`).
+     * `title` (`1.0`) > `selectionReason` (`0.85`) > `oneLiner` / `internalThemes` (`0.75`) > `venue` (`0.7`) > `critique.*` (`0.55`) > `recommendation` (`0.5`) / `ticketMeta` (`0.5`, 좌석·좌석등급·권종·예매처·제작사·티켓 기재 출연진·**좌석 시야 메모 `seatNote`**) > `postscripts` (`0.45`) > `hashtags` (`0.4`).
    * 질의 토큰 분리 후 부분 일치, 공백 무시 일치, 초성 일치, 근사 토큰 일치까지 합산 정규화.
 2. **의미 유사도 점수 (`semanticScore`, `0 ~ 1`):**
    * 질의 벡터와 각 후기 벡터 간 코사인 유사도를 `[0, 1]` 범위로 정규화 스케일링.
@@ -233,7 +238,7 @@ export interface TheaterEmbeddingIndex {
 * **Drive 429/5xx 지수 백오프 재시도 (`googleDriveAdapter.ts`):** `fetchDrive`에서 일시적 과부하(`429`, `500`, `502`, `503`, `504` 및 rate-limit `403`) 응답 시 최대 3회 지수 백오프 재시도를 수행한다(`401` 인증 만료 처리 흐름은 기존과 동일).
 * **Write Mutex 직렬화 (`SyncEngine`):** `mutationRevision` 기반 지연 스냅샷 플러시, 단건 `getFileModifiedTime` 사전 충돌 검사, 7일 주간 자동 백업 선행 업로드, 복원 전 `pre_restore` 대피 백업.
 * **오프라인 캐시 (`localCache.ts`):** IndexedDB에 `appState`(`CACHE_SCHEMA_REVISION` 스키마 캐시 버전 포함), `embeddings`, `localBackups`, `photoCache`, `composeDraft`(티켓 초안 및 `rawMemo` 포함) 저장. `hasUnsyncedChanges` 상태일 때 자동 Pull 덮어쓰기 차단. 구 스키마 캐시 업그레이드 시 1회 자동 전체 재조회, 수동 동기화 클릭 시 `skipModifiedTimeCheck` 적용.
-* **Phase 1 스토어 액션 (`useTheaterStore.ts`):** `mergeTicketIntoReview(reviewId, ticketPatch, metaPatch?)`로 기존 후기 본문과 커튼콜 사진을 전혀 손상하지 않고 스캔된 티켓 사진·좌석·결제금액·출연진을 병합하며, `setCustomSkillPrompt(prompt)`로 사용자 Gemini 스킬 지침을 `db.metadata.customSkillPrompt`에 저장해 개인 Google Drive로 동기화한다.
+* **Phase 1·2 스토어 액션 (`useTheaterStore.ts`):** `mergeTicketIntoReview(reviewId, ticketPatch, metaPatch?)`로 기존 후기 본문과 커튼콜 사진을 보존한 채 스캔된 티켓 정보를 병합하고, `setCustomSkillPrompt(prompt)`로 사용자 Gemini 스킬 지침을 Google Drive에 동기화하며, `updateReviewSeatNote(reviewId, seatNote)`로 좌석 시야 메모를 인라인 저장하고 `confirmUncertainReviewDate(reviewId, watchedDate, options?)`로 미확정 기록을 상세 시트에서 즉시 확정 전환한다.
 * **병합 가져오기(`importDatabase('merge')`) 티켓 업서트-패치:** 기존 DB와 병합 시 ① 정확 `id` 일치 ② `sourceMeta.postKey` 일치 ③ 티켓 Import(`sourceMeta.importedFrom === 'ticket'` 또는 `ticket` 보유)인 경우 `watchedDate + normalizePlayTitleKey(title)` + 호환 가능한 `showTime`(종일반 낮/밤 공연 충돌 방지)으로 기존 후기를 찾아, **기존 본문·관극 사진(`photoFileIds`)을 전혀 덮어쓰지 않고 `ticket` 슬롯 및 비어 있는 `showTime`/`runtimeMin`만 안전 패치**한다(`patchedCount` 집계). 매칭되는 후기가 없으면 새 티켓 기록으로 추가한다.
 * **대량 사진 번들 업로드(`uploadPhotoBundle`) 체크포인트 & 지연 캐싱:** 일반 사진(`photoFileIds`)과 티켓 사진(`ticket.photoFileIds`) 양쪽의 `bundle:<filename>` 마커를 수집·치환한다. 동시 4건(`CONCURRENCY = 4`) 업로드 중 비-WebP 또는 350KB 초과 파일은 자동 압축 폴백을 적용하고, 업로드된 Blob은 메모리 Object URL을 즉시 할당하지 않고 `cacheUploadedPhotoBlobOnly`로 IndexedDB에만 지연 캐싱한다. 또한 **24장마다 중간 체크포인트 커밋**(`BUNDLE_CHECKPOINT_INTERVAL = 24`)을 수행해, 수백 장 업로드 중 토큰 만료·네트워크 끊김이 발생해도 이미 완료된 사진들은 DB에 보존되어 실패분만 이어서 재업로드할 수 있다.
 

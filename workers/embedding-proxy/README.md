@@ -10,6 +10,9 @@
 - `POST /ticket-ocr` — 크롭된 실물 티켓 WebP/JPEG 이미지에서 작품명·관람일·시작시각·공연장·좌석·결제금액·출연진 등을 정밀 추출 (PII·별점 차단)
 - `POST /ai/parse-review` — 이미 완성된 Gemini 스킬 후기 텍스트를 원문 1글자 변경 없이 9단 필드로 정밀 분해 + `internalThemes` 추출
 - `POST /ai/run-skill` — 자유 메모 + 티켓 컨텍스트에 사용자 커스텀 Gemini 스킬 지침(또는 기본 9단 지침)을 적용해 구조화 초안 생성
+- `POST /ai/archive-qa` — 클라이언트 RAG로 선별된 내 관극 기록만을 근거로 답변 및 실제 기록 출처(`citations`) 반환
+- `POST /ai/yearly-recap` — 연간 관극 통계와 기록 요약으로 에디토리얼 연간 회고 에세이 및 기억에 남는 순간 생성
+- `POST /ai/date-clue` — 날짜 미확정 티켓의 공연기간·회차·힌트·인접 확정 기록을 분석해 후보 날짜와 조사 체크리스트 정리
 
 ## 배포 및 시크릿 등록 방법
 

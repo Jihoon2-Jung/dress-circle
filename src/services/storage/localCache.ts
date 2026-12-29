@@ -52,6 +52,7 @@ export interface ComposeTicketDraftPayload {
   bookingChannel: string;
   cast: string[];
   production: string;
+  seatNote?: string;
 }
 
 export interface ComposeDraftPayload {

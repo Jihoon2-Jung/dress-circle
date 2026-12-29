@@ -158,6 +158,7 @@ function getReviewFields(review: TheaterReview): FieldEntry[] {
           review.ticket.discountType,
           review.ticket.bookingChannel,
           review.ticket.production,
+          review.ticket.seatNote,
           ...(review.ticket.cast ?? []),
         ]
       : []),

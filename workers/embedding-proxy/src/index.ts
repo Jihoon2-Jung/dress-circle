@@ -607,6 +607,232 @@ const DEFAULT_SKILL_SYSTEM_INSTRUCTION = `당신은 연극 관극 후기 아카�
 5. postscripts 항목에는 선두 '+'를 붙이지 말고 순수 문장만 넣으세요.
 6. hashtags에는 선두 '#'을 붙이지 말고, internalThemes에는 맥락 검색용 한국어 핵심 테마 3~5개를 추출하세요.`;
 
+export interface SanitizedArchiveQaResult {
+  answer: string;
+  citations: Array<{
+    reviewId: string;
+    title: string;
+    watchedDate: string;
+    reason: string;
+  }>;
+  followUpQuestions: string[];
+}
+
+export interface SanitizedYearlyRecapResult {
+  headline: string;
+  seasonKeywords: string[];
+  tastePortrait: string;
+  memorableMoments: Array<{
+    reviewId: string;
+    title: string;
+    highlight: string;
+  }>;
+  nextYearWish: string;
+}
+
+export interface SanitizedDateClueResult {
+  summary: string;
+  candidates: Array<{
+    date: string;
+    confidence: 'high' | 'medium' | 'low';
+    reason: string;
+  }>;
+  nextSteps: string[];
+  searchQueries: string[];
+}
+
+const ARCHIVE_QA_JSON_SCHEMA = {
+  type: 'object',
+  properties: {
+    answer: { type: 'string' },
+    citations: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          reviewId: { type: 'string' },
+          title: { type: 'string' },
+          watchedDate: { type: 'string' },
+          reason: { type: 'string' },
+        },
+        required: ['reviewId', 'title', 'watchedDate', 'reason'],
+      },
+    },
+    followUpQuestions: { type: 'array', items: { type: 'string' } },
+  },
+  required: ['answer', 'citations', 'followUpQuestions'],
+};
+
+const ARCHIVE_QA_SYSTEM_INSTRUCTION = `당신은 사용자의 개인 연극·공연 관극 아카이브(Dress Circle)를 바탕으로 질문에 답하는 아카이브 큐레이터입니다.
+
+[절대 준수 규칙]
+1. 반드시 입력으로 제공된 사용자의 과거 관극 기록(reviews)만 근거로 답하세요. 제공되지 않은 작품·날짜·감상을 지어내지 마세요.
+2. 별점·숫자 평점·순위 매기기는 절대 하지 마세요.
+3. answer는 한국어 자연스러운 문단으로 간결하고 통찰 있게 작성하세요(마크다운 기호 **나 ## 사용 자제).
+4. citations 배열에는 답변의 근거가 된 실제 기록의 reviewId, title, watchedDate, 그리고 질문과의 연관 이유(reason, 1문장)를 최대 6건까지 포함하세요.
+5. followUpQuestions에는 이어서 물어보면 좋을 짧은 한국어 질문 2~3개를 제안하세요.`;
+
+const YEARLY_RECAP_JSON_SCHEMA = {
+  type: 'object',
+  properties: {
+    headline: { type: 'string' },
+    seasonKeywords: { type: 'array', items: { type: 'string' } },
+    tastePortrait: { type: 'string' },
+    memorableMoments: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          reviewId: { type: 'string' },
+          title: { type: 'string' },
+          highlight: { type: 'string' },
+        },
+        required: ['reviewId', 'title', 'highlight'],
+      },
+    },
+    nextYearWish: { type: 'string' },
+  },
+  required: ['headline', 'seasonKeywords', 'tastePortrait', 'memorableMoments', 'nextYearWish'],
+};
+
+const YEARLY_RECAP_SYSTEM_INSTRUCTION = `당신은 사용자의 한 해 관극 기록을 담백하고 품격 있는 에디토리얼 톤으로 정리하는 연말 관극 리캡 에디터입니다.
+
+[절대 준수 규칙]
+1. 반드시 제공된 해당 연도 통계와 사용자의 실제 후기 발췌본에만 근거해 작성하세요. 없는 작품이나 감상을 창작하지 마세요.
+2. 별점·점수·등수 표현은 절대 사용하지 마세요.
+3. headline은 해당 연도 관극을 상징하는 간결한 한국어 한 줄 제목(35자 이내)으로 작성하세요.
+4. seasonKeywords는 올해 관극을 대표하는 한국어 키워드 4~6개를 추출하세요.
+5. tastePortrait는 올해의 취향·공연장·극단·테마 흐름을 2~3개의 짧은 문단으로 정리하세요(마크다운 기호 자제).
+6. memorableMoments에는 제공된 기록 중 인상적인 3~5편의 reviewId, title, 짧은 하이라이트(1문장)를 고르세요.
+7. nextYearWish는 내년 관극을 응원하는 담백한 한 문장으로 마무리하세요.`;
+
+const DATE_CLUE_JSON_SCHEMA = {
+  type: 'object',
+  properties: {
+    summary: { type: 'string' },
+    candidates: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          date: { type: 'string' },
+          confidence: { type: 'string', enum: ['high', 'medium', 'low'] },
+          reason: { type: 'string' },
+        },
+        required: ['date', 'confidence', 'reason'],
+      },
+    },
+    nextSteps: { type: 'array', items: { type: 'string' } },
+    searchQueries: { type: 'array', items: { type: 'string' } },
+  },
+  required: ['summary', 'candidates', 'nextSteps', 'searchQueries'],
+};
+
+const DATE_CLUE_SYSTEM_INSTRUCTION = `당신은 오래된 실물 연극 티켓의 미확정 관람일을 사용자가 스스로 좁혀 나갈 수 있도록 돕는 날짜 추적 보조원입니다.
+
+[절대 준수 규칙]
+1. 제공된 공연기간(performancePeriod), 회차(showTime), 힌트(dateHint), 출연진(cast), 할인권종, 같은 기간의 확정 관극 기록을 교차 분석하세요.
+2. 확실하지 않은 날짜를 단정하지 말고, 공연기간 내부에 존재하는 타당한 후보 날짜(YYYY-MM-DD)만 candidates에 제안하세요. 근거가 부족하면 candidates를 빈 배열로 두어도 됩니다.
+3. 이미 같은 날짜·유사 시간대에 확정된 다른 공연이 있으면 충돌 가능성을 reason이나 summary에 명시하세요.
+4. nextSteps에는 사용자가 인터파크/플레이DB/이메일/사진 EXIF/캘린더에서 확인할 구체적 체크리스트 2~4개를 제시하세요.
+5. searchQueries에는 캐스팅 스케줄표나 공연 정보를 바로 찾을 수 있는 깔끔한 검색어 2~3개를 제안하세요.`;
+
+export function sanitizeArchiveQaResult(
+  raw: unknown,
+  allowedReviewMap: Map<string, { title: string; watchedDate: string }>,
+): SanitizedArchiveQaResult {
+  const root = stripForbiddenKeys(raw);
+  const answer = cleanOptionalMultiline(root.answer, 4000) ?? '';
+  const rawCitations = Array.isArray(root.citations) ? root.citations : [];
+  const seenIds = new Set<string>();
+  const citations: SanitizedArchiveQaResult['citations'] = [];
+
+  for (const item of rawCitations) {
+    const rec = stripForbiddenKeys(item);
+    const reviewId = cleanOptionalString(rec.reviewId, 100);
+    if (!reviewId || seenIds.has(reviewId)) continue;
+    const grounded = allowedReviewMap.get(reviewId);
+    if (!grounded) continue;
+    seenIds.add(reviewId);
+    citations.push({
+      reviewId,
+      title: grounded.title,
+      watchedDate: grounded.watchedDate,
+      reason: cleanOptionalString(rec.reason, 300) ?? '',
+    });
+    if (citations.length >= 6) break;
+  }
+
+  return {
+    answer,
+    citations,
+    followUpQuestions: dedupeStrings(root.followUpQuestions, 4, 120),
+  };
+}
+
+export function sanitizeYearlyRecapResult(
+  raw: unknown,
+  allowedReviewMap: Map<string, { title: string }>,
+): SanitizedYearlyRecapResult {
+  const root = stripForbiddenKeys(raw);
+  const rawMoments = Array.isArray(root.memorableMoments) ? root.memorableMoments : [];
+  const seenIds = new Set<string>();
+  const memorableMoments: SanitizedYearlyRecapResult['memorableMoments'] = [];
+
+  for (const item of rawMoments) {
+    const rec = stripForbiddenKeys(item);
+    const reviewId = cleanOptionalString(rec.reviewId, 100);
+    if (!reviewId || seenIds.has(reviewId)) continue;
+    const grounded = allowedReviewMap.get(reviewId);
+    if (!grounded) continue;
+    seenIds.add(reviewId);
+    memorableMoments.push({
+      reviewId,
+      title: grounded.title,
+      highlight: cleanOptionalString(rec.highlight, 300) ?? '',
+    });
+    if (memorableMoments.length >= 5) break;
+  }
+
+  return {
+    headline: cleanOptionalString(root.headline, 120) ?? '',
+    seasonKeywords: dedupeStrings(root.seasonKeywords, 8, 40, /^#+/),
+    tastePortrait: cleanOptionalMultiline(root.tastePortrait, 4000) ?? '',
+    memorableMoments,
+    nextYearWish: cleanOptionalString(root.nextYearWish, 300) ?? '',
+  };
+}
+
+export function sanitizeDateClueResult(raw: unknown): SanitizedDateClueResult {
+  const root = stripForbiddenKeys(raw);
+  const rawCandidates = Array.isArray(root.candidates) ? root.candidates : [];
+  const seenDates = new Set<string>();
+  const candidates: SanitizedDateClueResult['candidates'] = [];
+
+  for (const item of rawCandidates) {
+    const rec = stripForbiddenKeys(item);
+    const date = cleanOptionalString(rec.date, 20);
+    if (!date || !isValidCalendarDate(date) || seenDates.has(date)) continue;
+    seenDates.add(date);
+    const confRaw = cleanOptionalString(rec.confidence, 16);
+    const confidence: 'high' | 'medium' | 'low' =
+      confRaw === 'high' || confRaw === 'medium' ? confRaw : 'low';
+    candidates.push({
+      date,
+      confidence,
+      reason: cleanOptionalString(rec.reason, 300) ?? '',
+    });
+    if (candidates.length >= 6) break;
+  }
+
+  return {
+    summary: cleanOptionalMultiline(root.summary, 1500) ?? '',
+    candidates,
+    nextSteps: dedupeStrings(root.nextSteps, 6, 220),
+    searchQueries: dedupeStrings(root.searchQueries, 5, 120),
+  };
+}
+
 function ensureAuthorized(
   request: Request,
   env: Env,
@@ -672,7 +898,15 @@ export default {
           geminiDefaultModel: resolveGeminiModel(env, 'precise'),
           geminiLiteModel: resolveGeminiModel(env, 'lite'),
           capabilities: geminiConfigured
-            ? ['embed', 'ticket-ocr', 'parse-review', 'run-skill']
+            ? [
+                'embed',
+                'ticket-ocr',
+                'parse-review',
+                'run-skill',
+                'archive-qa',
+                'yearly-recap',
+                'date-clue',
+              ]
             : ['embed'],
         },
         200,
@@ -1043,10 +1277,310 @@ export default {
       }
     }
 
+    // 5. Phase 2 B-3: Archive AI Q&A (POST /ai/archive-qa)
+    if (url.pathname === '/ai/archive-qa') {
+      const keyCheck = ensureGeminiKey(env, corsHeaders);
+      if ('errorResponse' in keyCheck) return keyCheck.errorResponse;
+
+      const body = (payload ?? {}) as {
+        question?: unknown;
+        reviews?: unknown;
+        modelTier?: unknown;
+      };
+      const question = cleanOptionalString(body.question, 600);
+      if (!question) {
+        return jsonResponse({ error: '질문 내용을 입력해 주세요.' }, 400, corsHeaders);
+      }
+      if (!Array.isArray(body.reviews) || body.reviews.length === 0) {
+        return jsonResponse(
+          { error: '근거로 참고할 관극 기록이 없습니다.' },
+          400,
+          corsHeaders,
+        );
+      }
+
+      const allowedReviewMap = new Map<string, { title: string; watchedDate: string }>();
+      const compactReviews: Array<Record<string, unknown>> = [];
+      for (const item of body.reviews.slice(0, 18)) {
+        const rec = stripForbiddenKeys(item);
+        const id = cleanOptionalString(rec.id, 100);
+        const title = cleanOptionalString(rec.title, 200);
+        if (!id || !title) continue;
+        const watchedDate = cleanOptionalString(rec.watchedDate, 20) ?? '';
+        allowedReviewMap.set(id, { title, watchedDate });
+        compactReviews.push({
+          reviewId: id,
+          title,
+          watchedDate,
+          venue: cleanOptionalString(rec.venue, 120) ?? '',
+          selectionReason: cleanOptionalString(rec.selectionReason, 200) ?? '',
+          oneLiner: cleanOptionalString(rec.oneLiner, 300) ?? '',
+          critiqueSummary: cleanOptionalMultiline(rec.critiqueSummary, 900) ?? '',
+          recommendation: cleanOptionalString(rec.recommendation, 300) ?? '',
+          recommendationStatus: cleanOptionalString(rec.recommendationStatus, 30) ?? 'unspecified',
+          internalThemes: dedupeStrings(rec.internalThemes, 10, 40),
+          seat: cleanOptionalString(rec.seat, 80) ?? undefined,
+          seatNote: cleanOptionalString(rec.seatNote, 200) ?? undefined,
+        });
+      }
+
+      if (compactReviews.length === 0) {
+        return jsonResponse({ error: '유효한 관극 기록 컨텍스트가 없습니다.' }, 400, corsHeaders);
+      }
+
+      const tier: 'precise' | 'lite' = body.modelTier === 'lite' ? 'lite' : 'precise';
+      const model = resolveGeminiModel(env, tier);
+      const ai = new GoogleGenAI({ apiKey: keyCheck.apiKey });
+
+      try {
+        const interaction = await ai.interactions.create({
+          model,
+          store: false,
+          system_instruction: ARCHIVE_QA_SYSTEM_INSTRUCTION,
+          generation_config: { thinking_level: 'low' },
+          input: [
+            `[사용자 질문]\n${question}`,
+            `[근거 관극 기록 (${compactReviews.length}편)]\n${JSON.stringify(compactReviews)}`,
+          ].join('\n\n'),
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: ARCHIVE_QA_JSON_SCHEMA,
+          },
+        });
+
+        const outputText = interaction.output_text;
+        if (!outputText) {
+          return jsonResponse(
+            { code: 'ERR_AI_EMPTY_OUTPUT', error: 'AI 아카이브 Q&A 응답이 비어 있습니다.' },
+            502,
+            corsHeaders,
+          );
+        }
+
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(outputText);
+        } catch {
+          return jsonResponse(
+            { code: 'ERR_AI_INVALID_JSON', error: 'AI Q&A 응답을 JSON으로 해석하지 못했습니다.' },
+            502,
+            corsHeaders,
+          );
+        }
+
+        return jsonResponse(
+          {
+            ok: true,
+            modelUsed: model,
+            result: sanitizeArchiveQaResult(parsed, allowedReviewMap),
+          },
+          200,
+          corsHeaders,
+        );
+      } catch (err) {
+        const mapped = mapGeminiError(err, model);
+        return jsonResponse({ code: mapped.code, error: mapped.message }, mapped.status, corsHeaders);
+      }
+    }
+
+    // 6. Phase 2 B-4: Yearly Recap Essay (POST /ai/yearly-recap)
+    if (url.pathname === '/ai/yearly-recap') {
+      const keyCheck = ensureGeminiKey(env, corsHeaders);
+      if ('errorResponse' in keyCheck) return keyCheck.errorResponse;
+
+      const body = (payload ?? {}) as {
+        year?: unknown;
+        statsSummary?: unknown;
+        highlights?: unknown;
+        modelTier?: unknown;
+      };
+      const year = cleanOptionalString(body.year, 10);
+      if (!year || !/^\d{4}$/.test(year)) {
+        return jsonResponse({ error: '유효한 4자리 연도를 전달해 주세요.' }, 400, corsHeaders);
+      }
+
+      const rawHighlights = Array.isArray(body.highlights) ? body.highlights : [];
+      const allowedReviewMap = new Map<string, { title: string }>();
+      const compactHighlights: Array<Record<string, unknown>> = [];
+      for (const item of rawHighlights.slice(0, 45)) {
+        const rec = stripForbiddenKeys(item);
+        const id = cleanOptionalString(rec.id, 100);
+        const title = cleanOptionalString(rec.title, 200);
+        if (!id || !title) continue;
+        allowedReviewMap.set(id, { title });
+        compactHighlights.push({
+          reviewId: id,
+          title,
+          watchedDate: cleanOptionalString(rec.watchedDate, 20) ?? '',
+          venue: cleanOptionalString(rec.venue, 120) ?? '',
+          oneLiner: cleanOptionalString(rec.oneLiner, 280) ?? '',
+          recommendationStatus: cleanOptionalString(rec.recommendationStatus, 30) ?? 'unspecified',
+          internalThemes: dedupeStrings(rec.internalThemes, 6, 40),
+          excerpt: cleanOptionalMultiline(rec.excerpt, 320) ?? '',
+        });
+      }
+
+      const safeStats = stripForbiddenKeys(body.statsSummary);
+      const tier: 'precise' | 'lite' = body.modelTier === 'lite' ? 'lite' : 'precise';
+      const model = resolveGeminiModel(env, tier);
+      const ai = new GoogleGenAI({ apiKey: keyCheck.apiKey });
+
+      try {
+        const interaction = await ai.interactions.create({
+          model,
+          store: false,
+          system_instruction: YEARLY_RECAP_SYSTEM_INSTRUCTION,
+          generation_config: { thinking_level: 'low' },
+          input: [
+            `[대상 연도] ${year}년`,
+            `[연간 통계 요약]\n${JSON.stringify(safeStats)}`,
+            `[${year}년 관극 기록 요약 (${compactHighlights.length}편)]\n${JSON.stringify(compactHighlights)}`,
+          ].join('\n\n'),
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: YEARLY_RECAP_JSON_SCHEMA,
+          },
+        });
+
+        const outputText = interaction.output_text;
+        if (!outputText) {
+          return jsonResponse(
+            { code: 'ERR_AI_EMPTY_OUTPUT', error: '연간 리캡 AI 응답이 비어 있습니다.' },
+            502,
+            corsHeaders,
+          );
+        }
+
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(outputText);
+        } catch {
+          return jsonResponse(
+            { code: 'ERR_AI_INVALID_JSON', error: '연간 리캡 응답을 JSON으로 해석하지 못했습니다.' },
+            502,
+            corsHeaders,
+          );
+        }
+
+        return jsonResponse(
+          {
+            ok: true,
+            modelUsed: model,
+            result: sanitizeYearlyRecapResult(parsed, allowedReviewMap),
+          },
+          200,
+          corsHeaders,
+        );
+      } catch (err) {
+        const mapped = mapGeminiError(err, model);
+        return jsonResponse({ code: mapped.code, error: mapped.message }, mapped.status, corsHeaders);
+      }
+    }
+
+    // 7. Phase 2 B-5: Uncertain Date Tracking Assistant (POST /ai/date-clue)
+    if (url.pathname === '/ai/date-clue') {
+      const keyCheck = ensureGeminiKey(env, corsHeaders);
+      if ('errorResponse' in keyCheck) return keyCheck.errorResponse;
+
+      const body = (payload ?? {}) as {
+        ticketInfo?: unknown;
+        nearbyConfirmed?: unknown;
+        modelTier?: unknown;
+      };
+      const ticketInfo = stripForbiddenKeys(body.ticketInfo);
+      const title = cleanOptionalString(ticketInfo.title, 200);
+      if (!title) {
+        return jsonResponse({ error: '분석할 작품 제목이 필요합니다.' }, 400, corsHeaders);
+      }
+
+      const safeTicketContext = {
+        title,
+        venue: cleanOptionalString(ticketInfo.venue, 200) ?? '',
+        watchedDateEstimate: cleanOptionalString(ticketInfo.watchedDate, 20) ?? '',
+        performancePeriod: cleanOptionalString(ticketInfo.performancePeriod, 120) ?? '',
+        showTime: cleanOptionalString(ticketInfo.showTime, 60) ?? '',
+        dateHint: cleanOptionalMultiline(ticketInfo.dateHint, 2000) ?? '',
+        seat: cleanOptionalString(ticketInfo.seat, 120) ?? '',
+        discountType: cleanOptionalString(ticketInfo.discountType, 100) ?? '',
+        cast: dedupeStrings(ticketInfo.cast, 20, 60),
+        production: cleanOptionalString(ticketInfo.production, 120) ?? '',
+      };
+
+      const nearbyRaw = Array.isArray(body.nearbyConfirmed) ? body.nearbyConfirmed : [];
+      const nearbyConfirmed = nearbyRaw.slice(0, 20).map((entry) => {
+        const rec = stripForbiddenKeys(entry);
+        return {
+          watchedDate: cleanOptionalString(rec.watchedDate, 20) ?? '',
+          showTime: cleanOptionalString(rec.showTime, 40) ?? '',
+          title: cleanOptionalString(rec.title, 120) ?? '',
+          venue: cleanOptionalString(rec.venue, 120) ?? '',
+        };
+      });
+
+      const tier: 'precise' | 'lite' = body.modelTier === 'precise' ? 'precise' : 'lite';
+      const model = resolveGeminiModel(env, tier);
+      const ai = new GoogleGenAI({ apiKey: keyCheck.apiKey });
+
+      try {
+        const interaction = await ai.interactions.create({
+          model,
+          store: false,
+          system_instruction: DATE_CLUE_SYSTEM_INSTRUCTION,
+          generation_config: { thinking_level: 'low' },
+          input: [
+            `[날짜 미확정 티켓 정보]\n${JSON.stringify(safeTicketContext, null, 2)}`,
+            nearbyConfirmed.length > 0
+              ? `[같은 기간 내 이미 확정된 나의 다른 관극 기록]\n${JSON.stringify(nearbyConfirmed, null, 2)}`
+              : '[같은 기간 내 확정된 다른 관극 기록 없음]',
+          ].join('\n\n'),
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: DATE_CLUE_JSON_SCHEMA,
+          },
+        });
+
+        const outputText = interaction.output_text;
+        if (!outputText) {
+          return jsonResponse(
+            { code: 'ERR_AI_EMPTY_OUTPUT', error: '날짜 힌트 분석 응답이 비어 있습니다.' },
+            502,
+            corsHeaders,
+          );
+        }
+
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(outputText);
+        } catch {
+          return jsonResponse(
+            { code: 'ERR_AI_INVALID_JSON', error: '날짜 힌트 분석 응답을 JSON으로 해석하지 못했습니다.' },
+            502,
+            corsHeaders,
+          );
+        }
+
+        return jsonResponse(
+          {
+            ok: true,
+            modelUsed: model,
+            result: sanitizeDateClueResult(parsed),
+          },
+          200,
+          corsHeaders,
+        );
+      } catch (err) {
+        const mapped = mapGeminiError(err, model);
+        return jsonResponse({ code: mapped.code, error: mapped.message }, mapped.status, corsHeaders);
+      }
+    }
+
     return jsonResponse(
       {
         error:
-          'Not Found. Use GET /health, POST /embed, POST /ticket-ocr, POST /ai/parse-review, or POST /ai/run-skill.',
+          'Not Found. Use GET /health, POST /embed, POST /ticket-ocr, POST /ai/parse-review, POST /ai/run-skill, POST /ai/archive-qa, POST /ai/yearly-recap, or POST /ai/date-clue.',
       },
       404,
       corsHeaders,

@@ -271,6 +271,212 @@ export async function requestAiRunSkill(
   };
 }
 
+export interface ArchiveQaReviewContext {
+  id: string;
+  title: string;
+  watchedDate: string;
+  venue: string;
+  selectionReason?: string;
+  oneLiner?: string;
+  critiqueSummary?: string;
+  recommendation?: string;
+  recommendationStatus?: string;
+  internalThemes?: string[];
+  seat?: string;
+  seatNote?: string;
+}
+
+export interface ArchiveQaResult {
+  answer: string;
+  citations: Array<{
+    reviewId: string;
+    title: string;
+    watchedDate: string;
+    reason: string;
+  }>;
+  followUpQuestions: string[];
+}
+
+export interface ArchiveQaResponse {
+  modelUsed: string;
+  result: ArchiveQaResult;
+}
+
+export interface YearlyRecapHighlightInput {
+  id: string;
+  title: string;
+  watchedDate: string;
+  venue: string;
+  oneLiner?: string;
+  recommendationStatus?: string;
+  internalThemes?: string[];
+  excerpt?: string;
+}
+
+export interface YearlyRecapAiResult {
+  headline: string;
+  seasonKeywords: string[];
+  tastePortrait: string;
+  memorableMoments: Array<{
+    reviewId: string;
+    title: string;
+    highlight: string;
+  }>;
+  nextYearWish: string;
+}
+
+export interface YearlyRecapAiResponse {
+  modelUsed: string;
+  result: YearlyRecapAiResult;
+}
+
+export interface DateClueAiResult {
+  summary: string;
+  candidates: Array<{
+    date: string;
+    confidence: 'high' | 'medium' | 'low';
+    reason: string;
+  }>;
+  nextSteps: string[];
+  searchQueries: string[];
+}
+
+export interface DateClueAiResponse {
+  modelUsed: string;
+  result: DateClueAiResult;
+}
+
+/**
+ * Phase 2 B-3: 클라이언트 RAG로 선별된 내 기록을 바탕으로 Gemini 아카이브 Q&A를 수행한다.
+ */
+export async function requestArchiveQa(
+  workerUrl: string,
+  payload: {
+    question: string;
+    reviews: ArchiveQaReviewContext[];
+    modelTier?: GeminiModelTier;
+  },
+  options: WorkerRequestOptions = {},
+): Promise<ArchiveQaResponse> {
+  const base = resolveWorkerBaseUrl(workerUrl);
+  const fetchFn = options.fetchImpl ?? fetch;
+
+  const res = await fetchFn(`${base}/ai/archive-qa`, {
+    method: 'POST',
+    headers: buildWorkerHeaders(options),
+    body: JSON.stringify(payload),
+    signal: options.signal,
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res));
+  }
+  const data = (await res.json()) as {
+    ok?: boolean;
+    modelUsed?: string;
+    result?: ArchiveQaResult;
+  };
+  if (!data?.result) {
+    throw new Error('아카이브 Q&A 응답 형식이 올바르지 않습니다.');
+  }
+  return {
+    modelUsed: data.modelUsed ?? 'gemini-helium',
+    result: data.result,
+  };
+}
+
+/**
+ * Phase 2 B-4: 연간 관극 통계와 기록 발췌를 바탕으로 Gemini 연간 리캡 에세이를 생성한다.
+ */
+export async function requestYearlyRecap(
+  workerUrl: string,
+  payload: {
+    year: string;
+    statsSummary: Record<string, unknown>;
+    highlights: YearlyRecapHighlightInput[];
+    modelTier?: GeminiModelTier;
+  },
+  options: WorkerRequestOptions = {},
+): Promise<YearlyRecapAiResponse> {
+  const base = resolveWorkerBaseUrl(workerUrl);
+  const fetchFn = options.fetchImpl ?? fetch;
+
+  const res = await fetchFn(`${base}/ai/yearly-recap`, {
+    method: 'POST',
+    headers: buildWorkerHeaders(options),
+    body: JSON.stringify(payload),
+    signal: options.signal,
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res));
+  }
+  const data = (await res.json()) as {
+    ok?: boolean;
+    modelUsed?: string;
+    result?: YearlyRecapAiResult;
+  };
+  if (!data?.result) {
+    throw new Error('연간 리캡 응답 형식이 올바르지 않습니다.');
+  }
+  return {
+    modelUsed: data.modelUsed ?? 'gemini-helium',
+    result: data.result,
+  };
+}
+
+/**
+ * Phase 2 B-5: 날짜 미확정 티켓의 기간·회차·힌트·인접 확정 기록을 바탕으로 후보 날짜와 조사 체크리스트를 정리한다.
+ */
+export async function requestDateClue(
+  workerUrl: string,
+  payload: {
+    ticketInfo: {
+      title: string;
+      venue?: string;
+      watchedDate?: string;
+      performancePeriod?: string;
+      showTime?: string;
+      dateHint?: string;
+      seat?: string;
+      discountType?: string;
+      cast?: string[];
+      production?: string;
+    };
+    nearbyConfirmed: Array<{
+      watchedDate: string;
+      showTime?: string;
+      title: string;
+      venue: string;
+    }>;
+    modelTier?: GeminiModelTier;
+  },
+  options: WorkerRequestOptions = {},
+): Promise<DateClueAiResponse> {
+  const base = resolveWorkerBaseUrl(workerUrl);
+  const fetchFn = options.fetchImpl ?? fetch;
+
+  const res = await fetchFn(`${base}/ai/date-clue`, {
+    method: 'POST',
+    headers: buildWorkerHeaders(options),
+    body: JSON.stringify(payload),
+    signal: options.signal,
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res));
+  }
+  const data = (await res.json()) as {
+    ok?: boolean;
+    modelUsed?: string;
+    result?: DateClueAiResult;
+  };
+  if (!data?.result) {
+    throw new Error('날짜 힌트 분석 응답 형식이 올바르지 않습니다.');
+  }
+  return {
+    modelUsed: data.modelUsed ?? 'gemini-3.5-flash-lite',
+    result: data.result,
+  };
+}
+
 function extractPrimaryTime(raw?: string | null): string | null {
   if (!raw) return null;
   const m = /(\d{1,2}):(\d{2})/.exec(raw);

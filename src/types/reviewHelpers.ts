@@ -46,7 +46,8 @@ export function hasTicketData(ticket?: TicketRecord | null): boolean {
       ticket.discountType?.trim() ||
       ticket.bookingChannel?.trim() ||
       (ticket.cast && ticket.cast.some((c) => c.trim().length > 0)) ||
-      ticket.production?.trim(),
+      ticket.production?.trim() ||
+      ticket.seatNote?.trim(),
   );
 }
 
@@ -68,6 +69,7 @@ export function normalizeTicketRecord(ticket?: TicketRecord | null): TicketRecor
   const bookingChannel = ticket.bookingChannel?.trim() || undefined;
   const cast = dedupeStrings(ticket.cast ?? []).slice(0, 40);
   const production = ticket.production?.trim() || undefined;
+  const seatNote = ticket.seatNote?.trim() || undefined;
 
   const cleaned: TicketRecord = {};
   if (photoFileIds.length > 0) cleaned.photoFileIds = photoFileIds;
@@ -78,6 +80,7 @@ export function normalizeTicketRecord(ticket?: TicketRecord | null): TicketRecor
   if (bookingChannel) cleaned.bookingChannel = bookingChannel;
   if (cast.length > 0) cleaned.cast = cast;
   if (production) cleaned.production = production;
+  if (seatNote) cleaned.seatNote = seatNote;
 
   return hasTicketData(cleaned) ? cleaned : undefined;
 }
@@ -111,6 +114,7 @@ export function mergeTicketRecords(
     bookingChannel: patch.bookingChannel ?? base.bookingChannel,
     cast: mergedCast,
     production: patch.production ?? base.production,
+    seatNote: patch.seatNote ?? base.seatNote,
   });
 }
 

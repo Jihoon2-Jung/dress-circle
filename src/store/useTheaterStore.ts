@@ -378,6 +378,12 @@ interface TheaterStoreState {
     ticketPatch: TicketRecord,
     metaPatch?: { showTime?: string; runtimeMin?: number | null; venue?: string },
   ) => Promise<TheaterReview>;
+  updateReviewSeatNote: (reviewId: string, seatNote: string) => Promise<TheaterReview>;
+  confirmUncertainReviewDate: (
+    reviewId: string,
+    watchedDate: string,
+    options?: { showTime?: string; dateHint?: string },
+  ) => Promise<TheaterReview>;
   renameVenuesBulk: (mappings: Record<string, string>) => Promise<{ updatedCount: number }>;
 
   importDatabase: (
@@ -1396,6 +1402,80 @@ export const useTheaterStore = create<TheaterStoreState>((set, get) => {
       };
 
       await commitDbMutation(nextDb);
+      return updated;
+    },
+
+    updateReviewSeatNote: async (reviewId, seatNote) => {
+      const currentDb = get().db;
+      if (!currentDb) {
+        throw new Error('데이터베이스가 초기화되지 않았습니다.');
+      }
+      const existing = currentDb.reviews.find((r) => r.id === reviewId);
+      if (!existing) {
+        throw new Error('시야 메모를 저장할 관극 기록을 찾을 수 없습니다.');
+      }
+
+      const nowIso = new Date().toISOString();
+      const trimmedNote = seatNote.trim();
+      const nextTicket = normalizeTicketRecord({
+        ...(existing.ticket ?? {}),
+        seatNote: trimmedNote || undefined,
+      });
+
+      const updated = parseTheaterReview({
+        ...existing,
+        ticket: nextTicket,
+        updatedAt: nowIso,
+      });
+
+      const nextDb: TheaterDatabase = {
+        ...currentDb,
+        metadata: {
+          ...currentDb.metadata,
+          lastModifiedAt: nowIso,
+        },
+        reviews: currentDb.reviews.map((r) => (r.id === reviewId ? updated : r)),
+      };
+
+      await commitDbMutation(nextDb);
+      return updated;
+    },
+
+    confirmUncertainReviewDate: async (reviewId, watchedDate, options) => {
+      const currentDb = get().db;
+      if (!currentDb) {
+        throw new Error('데이터베이스가 초기화되지 않았습니다.');
+      }
+      const existing = currentDb.reviews.find((r) => r.id === reviewId);
+      if (!existing) {
+        throw new Error('날짜를 확정할 관극 기록을 찾을 수 없습니다.');
+      }
+
+      const nowIso = new Date().toISOString();
+      const updated = parseTheaterReview({
+        ...existing,
+        watchedDate: watchedDate.trim(),
+        dateUncertain: undefined,
+        showTime:
+          options?.showTime !== undefined ? options.showTime.trim() : existing.showTime,
+        dateHint:
+          options?.dateHint !== undefined
+            ? options.dateHint.trim() || undefined
+            : existing.dateHint,
+        updatedAt: nowIso,
+      });
+
+      const nextDb: TheaterDatabase = {
+        ...currentDb,
+        metadata: {
+          ...currentDb.metadata,
+          lastModifiedAt: nowIso,
+        },
+        reviews: currentDb.reviews.map((r) => (r.id === reviewId ? updated : r)),
+      };
+
+      await commitDbMutation(nextDb);
+      maybeEmbedSingleReviewInBackground(updated.id);
       return updated;
     },
 

@@ -36,6 +36,8 @@ export interface TicketRecord {
   cast?: string[];
   /** 티켓에 명시된 대표 극단·제작사 */
   production?: string;
+  /** 좌석 시야·단차·객석 체감 메모 (인스타 복사 미포함 · 최대 400자) */
+  seatNote?: string;
 }
 
 export interface TheaterReview {

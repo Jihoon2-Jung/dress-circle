@@ -79,6 +79,7 @@ export function createEmptyTicketDraft(): ComposeTicketDraftPayload {
     bookingChannel: '',
     cast: [],
     production: '',
+    seatNote: '',
   };
 }
 
@@ -94,6 +95,7 @@ function ticketRecordToDraft(ticket?: TicketRecord | null): ComposeTicketDraftPa
     bookingChannel: ticket.bookingChannel ?? '',
     cast: [...(ticket.cast ?? [])],
     production: ticket.production ?? '',
+    seatNote: ticket.seatNote ?? '',
   };
 }
 
@@ -107,7 +109,8 @@ function hasAnyTicketDraftContent(ticket?: ComposeTicketDraftPayload): boolean {
       ticket.discountType.trim() ||
       ticket.bookingChannel.trim() ||
       ticket.cast.some((c) => c.trim()) ||
-      ticket.production.trim(),
+      ticket.production.trim() ||
+      (ticket.seatNote ?? '').trim(),
   );
 }
 
@@ -600,6 +603,7 @@ export function ComposePage() {
       bookingChannel: t.bookingChannel,
       cast: t.cast,
       production: t.production,
+      seatNote: t.seatNote,
     });
     return { ok: true, ticket: normalized };
   };
@@ -1063,6 +1067,7 @@ export function ComposePage() {
           bookingChannel: payload.ticket.bookingChannel || curTicket.bookingChannel,
           cast: mergedCast,
           production: payload.ticket.production || curTicket.production,
+          seatNote: curTicket.seatNote ?? '',
         },
       };
     });
