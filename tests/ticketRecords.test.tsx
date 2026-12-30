@@ -117,6 +117,7 @@ describe('티켓 기록 스키마 · 병합 · 번들 체크포인트 · 검색 
   let localAdapter: LocalOnlyAdapter;
 
   beforeEach(async () => {
+    localStorage.clear();
     localAdapter = new LocalOnlyAdapter();
     setStorageAdaptersForTest({ local: localAdapter });
     useTheaterStore.setState({
@@ -462,7 +463,7 @@ describe('티켓 기록 스키마 · 병합 · 번들 체크포인트 · 검색 
     expect(screen.queryByRole('button', { name: '복사' })).not.toBeInTheDocument();
 
     // 3) 티켓 기록 상세 시트 열기 -> 티켓 사진만 노출(상세 정보 접힘) → 옆 영역 클릭 시 기타 티켓 정보 펼침 확인
-    await user.click(screen.getByRole('button', { name: '상세 보기' }));
+    await user.click(screen.getByRole('button', { name: '오이디푸스' }));
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByText('등록된 티켓')).toBeInTheDocument();
     expect(within(dialog).getByAltText('오이디푸스 티켓 사진 1')).toBeInTheDocument();
@@ -650,10 +651,11 @@ describe('티켓 기록 스키마 · 병합 · 번들 체크포인트 · 검색 
       </MemoryRouter>,
     );
 
-    // 카드에 공연기간과 날짜 미확정 배지가 표시되고, 빠른 토글로 미확정 항목만 필터링
+    // 카드에 공연기간이 표시되고, 정리용 '날짜 미확정만 보기'는 '필터 · 정렬' 패널 안에서 필터링
     expect(screen.getByText('2010.08.19 ~ 2010.09.12')).toBeInTheDocument();
-    const uncertainBtn = screen.getByRole('button', { name: /날짜 미확정 1/ });
-    await user.click(uncertainBtn);
+    expect(screen.queryByRole('button', { name: /날짜 미확정 1/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /필터 · 정렬/ }));
+    await user.click(screen.getByLabelText(/날짜 미확정만 보기 \(1\)/));
     expect(screen.getByText('기간만 아는 연극')).toBeInTheDocument();
     expect(screen.queryByText('확정 연극')).not.toBeInTheDocument();
 
@@ -723,7 +725,7 @@ describe('티켓 기록 스키마 · 병합 · 번들 체크포인트 · 검색 
     expect(screen.queryByText('2026년 공연')).not.toBeInTheDocument();
   });
 
-  it('상세 시트에서 티켓 섹션은 후기 본문 뒤쪽에 배치되며, 기본 접힘 상태에서 사진 클릭 시 확대·옆 영역 클릭 시 기타 티켓 정보가 펼쳐진다', async () => {
+  it('상세 시트에서 티켓 섹션은 후기 본문 뒤쪽에 배치되며, 사진 그리드 전환·큰 사진 캐러셀·티켓 사진 확대·옆 영역 토글이 동작한다', async () => {
     const user = userEvent.setup();
     const db = createEmptyTheaterDatabase();
     db.reviews = [
@@ -738,6 +740,7 @@ describe('티켓 기록 스키마 · 병합 · 번들 체크포인트 · 검색 
           stagecraft: '여백을 살린 무대 구성이 돋보였다.',
         },
         hashtags: ['조씨고아', '명동예술극장'],
+        photoFileIds: ['https://example.com/curtain-1.webp', 'https://example.com/curtain-2.webp'],
         ticket: {
           photoFileIds: ['https://example.com/ticket-main.webp'],
           seat: '1층 A구역 2열 5번',
@@ -759,10 +762,17 @@ describe('티켓 기록 스키마 · 병합 · 번들 체크포인트 · 검색 
       </MemoryRouter>,
     );
 
-    await user.click(screen.getByRole('button', { name: '상세 보기' }));
+    // 0) 홈 피드 '사진 그리드 보기' 전환 -> 인스타형 타일 클릭으로 상세 시트 열기
+    await user.click(screen.getByRole('button', { name: '사진 그리드 보기' }));
+    const gridList = screen.getByRole('list', { name: '사진 그리드 피드' });
+    await user.click(within(gridList).getByRole('button', { name: '조씨 고아, 복수의 씨앗 상세 열기' }));
     const detailDialog = screen.getByRole('dialog');
 
-    // 1) 티켓 섹션은 후기 본문(한줄평 · 비평 · 해시태그) 뒤쪽에 배치되어야 함
+    // 1) 상세 시트 상단 큰 사진 캐러셀(1 / 2) 노출 확인 + 티켓 섹션은 후기 본문 뒤쪽에 배치
+    const carousel = within(detailDialog).getByLabelText('관극 사진 캐러셀');
+    expect(within(carousel).getByAltText('조씨 고아, 복수의 씨앗 사진 1')).toBeInTheDocument();
+    expect(within(detailDialog).getByText('1 / 2')).toBeInTheDocument();
+
     const oneLinerEl = within(detailDialog).getByText(/가슴을 울리는 비극의 무게/);
     const hashtagEl = within(detailDialog).getByText('#조씨고아');
     const ticketSection = within(detailDialog).getByRole('region', { name: '등록된 티켓' });

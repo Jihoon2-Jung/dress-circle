@@ -4,6 +4,7 @@ import {
   Check,
   ClipboardCopy,
   ImagePlus,
+  Images,
   Loader2,
   Lock,
   MapPin,
@@ -19,12 +20,12 @@ import {
   formatDisplayWatchMeta,
   formatReviewForInstagram,
 } from '@/services/formatter/instagramFormatter';
+import { usePhotoState } from '@/services/media/photoLoader';
 import type { SearchSnippet } from '@/services/search/hybridSearch';
 import {
   buildTicketSummaryParts,
   getReviewCoverPhoto,
   hasReviewBody,
-  hasTicketData,
 } from '@/types/reviewHelpers';
 import type { TheaterReview } from '@/types/schema';
 
@@ -34,12 +35,19 @@ interface ReviewCardProps {
   maskPersonalCode: boolean;
   matchReasons?: string[];
   snippet?: SearchSnippet | null;
+  showMissingPhotoBadge?: boolean;
   uploadingPhotos?: boolean;
   onOpenDetail: (reviewId: string) => void;
   onWriteReview?: (reviewId: string) => void;
   onQuickAddPhotos?: (review: TheaterReview) => Promise<void> | void;
   onCopied?: (title: string) => void;
   onCopyFailed?: () => void;
+}
+
+interface ReviewGridTileProps {
+  review: TheaterReview;
+  rewatchInfo?: { visitNumber: number; totalCount: number };
+  onOpenDetail: (reviewId: string) => void;
 }
 
 function renderHighlightedText(text: string, term: string): ReactNode {
@@ -59,12 +67,112 @@ function renderHighlightedText(text: string, term: string): ReactNode {
   );
 }
 
+export function ReviewGridTile({ review, rewatchInfo, onOpenDetail }: ReviewGridTileProps) {
+  const tileRef = useRef<HTMLButtonElement | null>(null);
+  const [inView, setInView] = useState(() => typeof IntersectionObserver === 'undefined');
+  const isReview = hasReviewBody(review);
+  const coverPhoto = getReviewCoverPhoto(review);
+
+  useEffect(() => {
+    if (inView || typeof IntersectionObserver === 'undefined') return;
+    const node = tileRef.current;
+    if (!node) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setInView(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '240px' },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [inView]);
+
+  const { url } = usePhotoState(coverPhoto?.fileId ?? null, {
+    enabled: Boolean(coverPhoto) && inView,
+  });
+
+  const dateText = review.dateUncertain
+    ? review.performancePeriod || (review.watchedDate ? `${review.watchedDate.slice(0, 4)} (미정)` : '날짜 미정')
+    : review.watchedDate.replace(/-/g, '.');
+
+  return (
+    <button
+      ref={tileRef}
+      type="button"
+      onClick={() => onOpenDetail(review.id)}
+      aria-label={`${review.title} 상세 열기`}
+      className="group relative aspect-square w-full overflow-hidden rounded-xl border border-subtle bg-surface text-left shadow-card transition-all hover:border-velvet/45 hover:shadow-card-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-velvet"
+    >
+      {url ? (
+        <>
+          <img
+            src={url}
+            alt={`${review.title} 사진`}
+            loading="lazy"
+            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+          />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/35 to-transparent px-2 pb-2 pt-8 sm:px-2.5 sm:pb-2.5">
+            <p className="truncate text-[11px] font-bold leading-snug text-white sm:text-xs">
+              {review.title}
+            </p>
+            <p className="truncate text-[10px] tabular-nums text-white/80">{dateText}</p>
+          </div>
+        </>
+      ) : (
+        <div className="flex h-full w-full flex-col justify-between bg-gradient-to-br from-velvet/12 via-surface to-spotlight/10 p-2.5 sm:p-3">
+          <div className="flex items-center justify-between gap-1">
+            <span className="truncate text-[10px] font-semibold tabular-nums text-muted">
+              {dateText}
+            </span>
+          </div>
+          <div className="min-w-0 space-y-1">
+            <p className="line-clamp-2 font-serif text-xs font-bold leading-snug text-primary sm:text-sm">
+              {review.title}
+            </p>
+            <p className="truncate text-[10px] text-secondary">{review.venue}</p>
+          </div>
+        </div>
+      )}
+
+      {/* 우상단 인스타 스타일 보조 인디케이터 (다중 사진 / 티켓 전용 / N차) */}
+      <div className="pointer-events-none absolute right-1.5 top-1.5 flex items-center gap-1">
+        {rewatchInfo && rewatchInfo.totalCount >= 2 && (
+          <span className="rounded-md bg-black/60 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-white backdrop-blur-xs">
+            {rewatchInfo.visitNumber}/{rewatchInfo.totalCount}
+          </span>
+        )}
+        {!isReview && (
+          <span
+            className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-black/60 text-spotlight backdrop-blur-xs"
+            aria-label="티켓 기록"
+          >
+            <Ticket className="h-3 w-3" />
+          </span>
+        )}
+        {coverPhoto && coverPhoto.totalCount >= 2 && (
+          <span
+            className="inline-flex items-center gap-0.5 rounded-md bg-black/60 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-white backdrop-blur-xs"
+            aria-label={`사진 ${coverPhoto.totalCount}장`}
+          >
+            <Images className="h-2.5 w-2.5" />
+            <span>{coverPhoto.totalCount}</span>
+          </span>
+        )}
+      </div>
+    </button>
+  );
+}
+
 export function ReviewCard({
   review,
   rewatchInfo,
   maskPersonalCode,
   matchReasons = [],
   snippet = null,
+  showMissingPhotoBadge = false,
   uploadingPhotos = false,
   onOpenDetail,
   onWriteReview,
@@ -75,7 +183,6 @@ export function ReviewCard({
   const [copied, setCopied] = useState(false);
   const copiedTimerRef = useRef<number | null>(null);
   const isReview = hasReviewBody(review);
-  const hasTicket = hasTicketData(review.ticket);
   const coverPhoto = getReviewCoverPhoto(review);
   const hasNoPhotos = !coverPhoto;
   const ticketSummaryParts = buildTicketSummaryParts(review.ticket);
@@ -131,9 +238,9 @@ export function ReviewCard({
         isReview ? 'p-4 sm:p-5' : 'p-3.5 sm:p-4'
       }`}
     >
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex items-start justify-between gap-3.5">
         <div className="min-w-0 flex-1 space-y-1.5">
-          {/* 1행: 작품명 + N차 배지 + 티켓 기록/티켓 배지 + 태그 비공개 배지 */}
+          {/* 1행: 작품명 + 핵심 배지 (시각 노이즈 최소화) */}
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
@@ -156,16 +263,6 @@ export function ReviewCard({
               >
                 <Ticket className="h-3 w-3 text-spotlight" />
                 티켓 기록
-              </span>
-            )}
-
-            {isReview && hasTicket && (
-              <span
-                className="inline-flex items-center gap-1 rounded-full bg-spotlight/15 px-2 py-0.5 text-[11px] font-semibold text-spotlight"
-                title="실물 티켓이 연결된 후기입니다"
-              >
-                <Ticket className="h-3 w-3" />
-                티켓
               </span>
             )}
 
@@ -199,7 +296,7 @@ export function ReviewCard({
               </span>
             )}
 
-            {hasNoPhotos && (
+            {showMissingPhotoBadge && hasNoPhotos && (
               <span
                 className="inline-flex items-center gap-1 rounded-full bg-status-warn/15 px-2 py-0.5 text-[11px] font-semibold text-status-warn"
                 title="아직 등록된 관극 사진이 없습니다"
@@ -244,7 +341,7 @@ export function ReviewCard({
           <ReviewPhotoThumb
             fileId={coverPhoto.fileId}
             alt={`${review.title} 사진`}
-            sizeClass="h-14 w-14 sm:h-16 sm:w-16"
+            sizeClass="h-[72px] w-[72px] sm:h-20 sm:w-20"
             badge={coverPhoto.totalCount >= 2 ? `${coverPhoto.totalCount}장` : undefined}
             badgeTone="neutral"
             onClick={() => onOpenDetail(review.id)}
@@ -262,7 +359,11 @@ export function ReviewCard({
             }}
             aria-label={`${review.title} 사진 바로 추가`}
             title="티켓·커튼콜 사진 바로 올리기"
-            className="flex h-14 w-14 shrink-0 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-status-warn/60 bg-status-warn/5 text-status-warn transition-colors hover:border-velvet hover:bg-velvet/10 hover:text-velvet disabled:opacity-50 sm:h-16 sm:w-16"
+            className={`flex h-[72px] w-[72px] shrink-0 flex-col items-center justify-center gap-1 rounded-xl border border-dashed transition-colors hover:border-velvet hover:bg-velvet/10 hover:text-velvet disabled:opacity-50 sm:h-20 sm:w-20 ${
+              showMissingPhotoBadge
+                ? 'border-status-warn/60 bg-status-warn/5 text-status-warn'
+                : 'border-subtle bg-elevated/50 text-muted'
+            }`}
           >
             {uploadingPhotos ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -317,10 +418,10 @@ export function ReviewCard({
         </div>
       )}
 
-      {/* 하단 액션 바 */}
+      {/* 하단 경량 액션 바 (카드 전체 탭 = 상세 열기이므로 중복 '상세 보기' 버튼 생략) */}
       <div
-        className={`flex items-center justify-between gap-2 border-t border-subtle/80 ${
-          isReview ? 'mt-4 pt-3' : 'mt-3 pt-2.5'
+        className={`flex items-center justify-between gap-2 border-t border-subtle/70 ${
+          isReview ? 'mt-3.5 pt-2.5' : 'mt-3 pt-2.5'
         }`}
       >
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
@@ -339,15 +440,15 @@ export function ReviewCard({
           )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5">
           {isReview ? (
             <button
               type="button"
               onClick={() => void handleCopy()}
-              className={`inline-flex min-w-[82px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-1.5 text-xs font-bold transition-colors ${
+              className={`inline-flex min-w-[82px] shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-colors ${
                 copied
                   ? 'bg-status-ok text-white'
-                  : 'bg-velvet text-white hover:bg-velvet-hover'
+                  : 'border border-subtle bg-elevated/80 text-secondary hover:border-velvet/40 hover:text-velvet'
               }`}
             >
               {copied ? (
@@ -373,14 +474,6 @@ export function ReviewCard({
               <span>후기 쓰기</span>
             </button>
           )}
-
-          <button
-            type="button"
-            onClick={() => onOpenDetail(review.id)}
-            className="shrink-0 whitespace-nowrap rounded-xl border border-subtle bg-elevated px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-canvas"
-          >
-            상세 보기
-          </button>
         </div>
       </div>
     </article>

@@ -3,10 +3,14 @@ import {
   CalendarClock,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   ClipboardCopy,
   History,
+  ImageOff,
   ImagePlus,
+  KeyRound,
   Loader2,
   Lock,
   PenSquare,
@@ -27,6 +31,7 @@ import {
   formatDisplayWatchMeta,
   formatReviewForInstagram,
 } from '@/services/formatter/instagramFormatter';
+import { usePhotoState } from '@/services/media/photoLoader';
 import { useTheaterStore } from '@/store/useTheaterStore';
 import {
   formatTicketPrice,
@@ -52,6 +57,159 @@ interface ReviewDetailSheetProps {
   onReorderPhotos?: (review: TheaterReview, nextPhotoFileIds: string[]) => Promise<void> | void;
   onCopied?: (title: string) => void;
   onCopyFailed?: () => void;
+}
+
+function DetailPhotoSlide({
+  fileId,
+  alt,
+  onOpen,
+}: {
+  fileId: string;
+  alt: string;
+  onOpen: () => void;
+}) {
+  const { url, status } = usePhotoState(fileId, { enabled: true });
+
+  if (url) {
+    return (
+      <button
+        type="button"
+        onClick={onOpen}
+        title="클릭하여 확대"
+        className="relative block aspect-[4/3] max-h-[340px] w-full shrink-0 snap-center cursor-zoom-in overflow-hidden bg-elevated sm:max-h-[380px]"
+      >
+        <img src={url} alt={alt} className="h-full w-full object-cover" />
+      </button>
+    );
+  }
+
+  return (
+    <div className="flex aspect-[4/3] max-h-[340px] w-full shrink-0 snap-center flex-col items-center justify-center gap-1.5 bg-elevated px-4 text-center text-xs text-secondary sm:max-h-[380px]">
+      {status === 'auth_required' ? (
+        <>
+          <KeyRound className="h-5 w-5 text-status-warn" />
+          <span className="font-semibold text-status-warn">
+            구글 재인증 후 사진을 불러올 수 있습니다
+          </span>
+        </>
+      ) : status === 'unavailable' ? (
+        <>
+          <ImageOff className="h-5 w-5 text-muted" />
+          <span>오프라인이거나 사진을 불러올 수 없습니다</span>
+        </>
+      ) : (
+        <span>{status === 'pending_bundle' ? '사진 번들 업로드 대기 중' : '사진 불러오는 중...'}</span>
+      )}
+    </div>
+  );
+}
+
+function ReviewPhotoCarousel({
+  photoFileIds,
+  title,
+  onOpenLightbox,
+}: {
+  photoFileIds: string[];
+  title: string;
+  onOpenLightbox: (fileId: string) => void;
+}) {
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const photoKey = photoFileIds.join(',');
+
+  useEffect(() => {
+    setActiveIndex(0);
+    if (scrollerRef.current) {
+      scrollerRef.current.scrollLeft = 0;
+    }
+  }, [photoKey]);
+
+  const scrollToSlide = (nextIdx: number) => {
+    const clamped = Math.max(0, Math.min(photoFileIds.length - 1, nextIdx));
+    setActiveIndex(clamped);
+    const el = scrollerRef.current;
+    if (!el) return;
+    if (typeof el.scrollTo === 'function') {
+      el.scrollTo({ left: clamped * el.clientWidth, behavior: 'smooth' });
+    } else {
+      el.scrollLeft = clamped * el.clientWidth;
+    }
+  };
+
+  return (
+    <div className="space-y-2">
+      <div className="relative overflow-hidden rounded-2xl border border-subtle bg-elevated shadow-card">
+        <div
+          ref={scrollerRef}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            if (el.clientWidth <= 0) return;
+            const idx = Math.round(el.scrollLeft / el.clientWidth);
+            if (idx >= 0 && idx < photoFileIds.length) {
+              setActiveIndex(idx);
+            }
+          }}
+          className="flex snap-x snap-mandatory overflow-x-auto no-scrollbar"
+          aria-label="관극 사진 캐러셀"
+        >
+          {photoFileIds.map((fid, idx) => (
+            <DetailPhotoSlide
+              key={fid}
+              fileId={fid}
+              alt={`${title} 사진 ${idx + 1}`}
+              onOpen={() => onOpenLightbox(fid)}
+            />
+          ))}
+        </div>
+
+        {photoFileIds.length >= 2 && (
+          <>
+            <span className="pointer-events-none absolute right-2.5 top-2.5 rounded-full bg-black/65 px-2.5 py-0.5 text-[11px] font-bold tabular-nums text-white backdrop-blur-xs">
+              {activeIndex + 1} / {photoFileIds.length}
+            </span>
+
+            {activeIndex > 0 && (
+              <button
+                type="button"
+                aria-label="이전 관극 사진"
+                onClick={() => scrollToSlide(activeIndex - 1)}
+                className="absolute left-2 top-1/2 hidden h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white transition-colors hover:bg-black/75 sm:inline-flex"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+            )}
+
+            {activeIndex < photoFileIds.length - 1 && (
+              <button
+                type="button"
+                aria-label="다음 관극 사진"
+                onClick={() => scrollToSlide(activeIndex + 1)}
+                className="absolute right-2 top-1/2 hidden h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white transition-colors hover:bg-black/75 sm:inline-flex"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            )}
+          </>
+        )}
+      </div>
+
+      {photoFileIds.length >= 2 && (
+        <div className="flex items-center justify-center gap-1.5" aria-hidden="true">
+          {photoFileIds.map((fid, idx) => (
+            <button
+              key={fid}
+              type="button"
+              tabIndex={-1}
+              onClick={() => scrollToSlide(idx)}
+              className={`h-1.5 rounded-full transition-all ${
+                idx === activeIndex ? 'w-4 bg-velvet' : 'w-1.5 bg-subtle hover:bg-muted'
+              }`}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 const RECOMMENDATION_BADGE: Record<
@@ -355,15 +513,15 @@ export function ReviewDetailSheet({
             </div>
           )}
 
-          {/* 일반 관극 사진 갤러리 (첨부 사진이 있을 때만 후기 상단에 노출) */}
+          {/* 일반 관극 사진 캐러셀 (인스타형 큰 사진 스와이프 · 탭 시 전체화면 확대) */}
           {reviewPhotos.length > 0 && (
             <div className="space-y-2.5">
-              {reviewPhotos.length >= 2 && onReorderPhotos && (
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold tabular-nums text-secondary">
-                    첨부 사진 {reviewPhotos.length}장
-                  </span>
-                  {reorderingPhotos ? (
+              {reorderingPhotos ? (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold tabular-nums text-secondary">
+                      사진 순서 변경 · {reviewPhotos.length}장
+                    </span>
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
@@ -385,70 +543,65 @@ export function ReviewDetailSheet({
                         {savingPhotoOrder ? '저장 중...' : '순서 저장'}
                       </button>
                     </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDraftPhotoOrder(reviewPhotos);
-                        setReorderingPhotos(true);
-                      }}
-                      className="inline-flex items-center gap-1 rounded-lg border border-subtle bg-elevated px-2.5 py-1 text-[11px] font-bold text-primary transition-colors hover:border-velvet/40 hover:text-velvet"
-                    >
-                      <ArrowLeftRight className="h-3 w-3" />
-                      순서 변경
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {reorderingPhotos ? (
-                <SortablePhotoGrid
-                  photoFileIds={draftPhotoOrder}
-                  altPrefix={`${review.title} 사진`}
-                  disabled={savingPhotoOrder}
-                  onReorder={setDraftPhotoOrder}
-                  onOpenLightbox={(fid) => setLightboxFileId(fid)}
-                />
+                  </div>
+                  <SortablePhotoGrid
+                    photoFileIds={draftPhotoOrder}
+                    altPrefix={`${review.title} 사진`}
+                    disabled={savingPhotoOrder}
+                    onReorder={setDraftPhotoOrder}
+                    onOpenLightbox={(fid) => setLightboxFileId(fid)}
+                  />
+                </>
               ) : (
-                <div className="flex flex-wrap items-center gap-2">
-                  {reviewPhotos.map((fid, idx) => (
-                    <ReviewPhotoThumb
-                      key={fid}
-                      fileId={fid}
-                      alt={`${review.title} 사진 ${idx + 1}`}
-                      sizeClass="h-20 w-20"
-                      badge={reviewPhotos.length >= 2 && idx === 0 ? '대표' : undefined}
-                      badgeTone="velvet"
-                      onClick={() => setLightboxFileId(fid)}
-                    />
-                  ))}
-                  {onQuickAddPhotos && (
-                    <button
-                      type="button"
-                      disabled={uploadingPhotos}
-                      onClick={() => void onQuickAddPhotos(review)}
-                      className="flex h-20 w-20 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-subtle bg-elevated/50 text-secondary transition-colors hover:border-velvet/50 hover:bg-velvet/5 hover:text-velvet disabled:opacity-50"
-                      aria-label="사진 더 추가하기"
-                    >
-                      {uploadingPhotos ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <ImagePlus className="h-4 w-4" />
+                <>
+                  <ReviewPhotoCarousel
+                    photoFileIds={reviewPhotos}
+                    title={review.title}
+                    onOpenLightbox={(fid) => setLightboxFileId(fid)}
+                  />
+
+                  {(onQuickAddPhotos || (reviewPhotos.length >= 2 && onReorderPhotos)) && (
+                    <div className="flex flex-wrap items-center justify-end gap-1.5">
+                      {reviewPhotos.length >= 2 && onReorderPhotos && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDraftPhotoOrder(reviewPhotos);
+                            setReorderingPhotos(true);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-subtle bg-elevated/70 px-2.5 py-1 text-[11px] font-semibold text-secondary transition-colors hover:border-velvet/40 hover:text-velvet"
+                        >
+                          <ArrowLeftRight className="h-3 w-3" />
+                          순서 변경
+                        </button>
                       )}
-                      <span className="text-[11px] font-bold">
-                        {uploadingPhotos ? '업로드' : '사진 추가'}
-                      </span>
-                    </button>
+                      {onQuickAddPhotos && (
+                        <button
+                          type="button"
+                          disabled={uploadingPhotos}
+                          onClick={() => void onQuickAddPhotos(review)}
+                          aria-label="사진 더 추가하기"
+                          className="inline-flex items-center gap-1 rounded-lg border border-subtle bg-elevated/70 px-2.5 py-1 text-[11px] font-semibold text-secondary transition-colors hover:border-velvet/40 hover:text-velvet disabled:opacity-50"
+                        >
+                          {uploadingPhotos ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <ImagePlus className="h-3 w-3" />
+                          )}
+                          <span>{uploadingPhotos ? '업로드' : '사진 추가'}</span>
+                        </button>
+                      )}
+                    </div>
                   )}
-                </div>
+                </>
               )}
             </div>
           )}
 
           {/* 선택 이유 */}
           {review.selectionReason && (
-            <div className="rounded-xl border border-subtle bg-elevated/60 px-3.5 py-2.5 text-xs text-secondary">
-              <span className="font-bold text-primary">선택 이유: </span>
+            <div className="rounded-xl border border-subtle/80 bg-elevated/45 px-3.5 py-2.5 text-xs text-secondary">
+              <span className="font-bold text-primary">선택 이유 · </span>
               {review.selectionReason}
             </div>
           )}
@@ -475,51 +628,51 @@ export function ReviewDetailSheet({
             </section>
           )}
 
-          {/* 5. 한줄평 */}
+          {/* 5. 한줄평 (매거진 인용구 스타일) */}
           {review.oneLiner && (
-            <blockquote className="rounded-2xl border-l-4 border-spotlight bg-elevated/60 px-4 py-3 text-sm font-semibold leading-relaxed text-primary">
+            <blockquote className="rounded-r-2xl border-l-[3px] border-spotlight bg-elevated/45 px-4 py-3 text-[15px] font-semibold leading-relaxed text-primary">
               “{review.oneLiner}”
             </blockquote>
           )}
 
-          {/* 6. 핵심 비평 3축 */}
+          {/* 6. 핵심 비평 3축 (단일 매거진 에디토리얼 본문 카드) */}
           {(review.critique.directionAndScript ||
             review.critique.acting ||
             review.critique.stagecraft) && (
-            <div className="space-y-3.5">
+            <article className="divide-y divide-subtle/70 rounded-2xl border border-subtle bg-surface px-4 py-1 shadow-card sm:px-5">
               {review.critique.directionAndScript && (
-                <section className="rounded-2xl border border-subtle bg-canvas/70 p-4">
-                  <h3 className="text-xs font-bold uppercase tracking-wide text-velvet">
+                <section className="py-4">
+                  <h3 className="text-[11px] font-bold tracking-wider text-velvet">
                     연출 · 희곡 · 연극 전반
                   </h3>
-                  <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-primary">
+                  <p className="mt-2 whitespace-pre-line text-[15px] leading-[1.75] text-primary">
                     {review.critique.directionAndScript}
                   </p>
                 </section>
               )}
 
               {review.critique.acting && (
-                <section className="rounded-2xl border border-subtle bg-canvas/70 p-4">
-                  <h3 className="text-xs font-bold uppercase tracking-wide text-velvet">
+                <section className="py-4">
+                  <h3 className="text-[11px] font-bold tracking-wider text-velvet">
                     배우 · 연기
                   </h3>
-                  <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-primary">
+                  <p className="mt-2 whitespace-pre-line text-[15px] leading-[1.75] text-primary">
                     {review.critique.acting}
                   </p>
                 </section>
               )}
 
               {review.critique.stagecraft && (
-                <section className="rounded-2xl border border-subtle bg-canvas/70 p-4">
-                  <h3 className="text-xs font-bold uppercase tracking-wide text-velvet">
+                <section className="py-4">
+                  <h3 className="text-[11px] font-bold tracking-wider text-velvet">
                     무대 · 조명 · 분장 · 소품 · 음향
                   </h3>
-                  <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-primary">
+                  <p className="mt-2 whitespace-pre-line text-[15px] leading-[1.75] text-primary">
                     {review.critique.stagecraft}
                   </p>
                 </section>
               )}
-            </div>
+            </article>
           )}
 
           {/* 7. 추천 여부 (부록보다 먼저 표시) */}

@@ -659,7 +659,7 @@ describe('Phase 1-3: 3모드 글쓰기 스튜디오 · 후기 대기 티켓 인�
     });
   });
 
-  it('ReviewsPage는 후기 대기 티켓 인박스를 표시하고 티켓 스캔 버튼으로 TicketScanModal을 연다', async () => {
+  it('ReviewsPage는 B안 정책으로 기본 탭에서 인박스를 숨기고 티켓 기록 탭에서 후기 대기 티켓 인박스와 티켓 스캔을 연다', async () => {
     const user = userEvent.setup();
     render(
       <MemoryRouter initialEntries={['/']}>
@@ -670,6 +670,13 @@ describe('Phase 1-3: 3모드 글쓰기 스튜디오 · 후기 대기 티켓 인�
       </MemoryRouter>,
     );
 
+    // 기본(전체) 피드에서는 후기 대기 티켓 인박스를 숨겨 첫 화면을 깔끔하게 유지
+    expect(screen.queryByRole('region', { name: '후기 대기 티켓 인박스' })).not.toBeInTheDocument();
+
+    // '티켓 기록' 탭 전환 시 인박스 노출 확인
+    const filterGroup = screen.getByRole('group', { name: '기록 유형 필터' });
+    await user.click(within(filterGroup).getByRole('button', { name: /티켓 기록 1/ }));
+
     const inbox = screen.getByRole('region', { name: '후기 대기 티켓 인박스' });
     expect(within(inbox).getByText(/후기 대기 티켓/)).toBeInTheDocument();
     expect(within(inbox).getByText(/최근: 벚꽃동산/)).toBeInTheDocument();
@@ -677,7 +684,7 @@ describe('Phase 1-3: 3모드 글쓰기 스튜디오 · 후기 대기 티켓 인�
     expect(within(inbox).getByRole('button', { name: '완성본 연결' })).toBeInTheDocument();
 
     // [티켓 스캔] 클릭 -> TicketScanModal 오픈 확인
-    await user.click(screen.getByRole('button', { name: /티켓 스캔/ }));
+    await user.click(within(inbox).getByRole('button', { name: /티켓 스캔/ }));
     expect(await screen.findByText('실물 티켓 스캔')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /카메라로 티켓 찍기/ })).toBeInTheDocument();
   });

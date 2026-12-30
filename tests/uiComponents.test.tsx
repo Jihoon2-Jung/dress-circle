@@ -158,8 +158,9 @@ describe('UI 컴포넌트 통합 테스트 (ComposePage & ReviewsPage)', () => {
     expect(copyBtn.className).toContain('min-w-[82px]');
     expect(screen.queryByRole('button', { name: /인스타 복사/ })).not.toBeInTheDocument();
 
-    // 상세 시트 열기
-    await user.click(screen.getByRole('button', { name: '상세 보기' }));
+    // 카드 전체/제목 클릭으로 상세 시트 열기 (중복 '상세 보기' 버튼 제거)
+    expect(screen.queryByRole('button', { name: '상세 보기' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '조씨 고아, 복수의 씨앗' }));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(screen.getByText('연출 · 희곡 · 연극 전반')).toBeInTheDocument();
     expect(screen.getByText('커튼콜 박수가 오래 이어졌다.')).toBeInTheDocument();
@@ -474,7 +475,7 @@ describe('UI 컴포넌트 통합 테스트 (ComposePage & ReviewsPage)', () => {
       name: /데이터 가져오기 · 내보내기/,
     });
     const semanticToggle = screen.getByRole('button', {
-      name: /맥락 추천 검색 설정/,
+      name: /AI · 맥락 검색 연결/,
     });
     const venueMergeToggle = screen.getByRole('button', {
       name: /공연장 표기 일괄 정리 · 병합/,
@@ -563,19 +564,20 @@ describe('UI 컴포넌트 통합 테스트 (ComposePage & ReviewsPage)', () => {
       </MemoryRouter>,
     );
 
-    // 1. 상단 알림 배너에 정확한 누락 편수(1편)가 표시된다
+    // 1. 상단 알림 배너에 정확한 누락 편수(1편)가 표시되고, 기본 피드에서는 카드 경고 배지를 숨긴다
     const banner = screen.getByRole('status');
     expect(within(banner).getByText(/사진이 없는 관극 후기가/)).toBeInTheDocument();
     expect(within(banner).getByText('1편')).toBeInTheDocument();
+    expect(screen.queryByText('사진 없음')).not.toBeInTheDocument();
 
-    // 2. '사진 없는 후기만 보기' 클릭 시 사진이 있는 후기는 제외되고 사진 없는 카드만 남는다
+    // 2. '사진 없는 후기만 보기' 클릭 시 사진이 있는 후기는 제외되고 사진 없는 카드와 배지만 남는다
     await user.click(within(banner).getByRole('button', { name: '사진 없는 후기만 보기' }));
     expect(screen.getByText('사진 없는 연극')).toBeInTheDocument();
     expect(screen.queryByText('사진 있는 연극')).not.toBeInTheDocument();
     expect(screen.getByText('사진 없음')).toBeInTheDocument();
 
     // 3. 상세 시트에서도 사진 업로드 유도 박스가 노출된다
-    await user.click(screen.getByRole('button', { name: '상세 보기' }));
+    await user.click(screen.getByRole('button', { name: '사진 없는 연극' }));
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByText('아직 등록된 관극 사진이 없습니다')).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: '사진 바로 올리기' })).toBeInTheDocument();

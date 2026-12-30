@@ -557,10 +557,10 @@ export function SettingsPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-lg font-bold tracking-tight text-primary sm:text-xl">
-          설정 및 AI 검색 관리
+          설정
         </h1>
         <p className="mt-0.5 text-xs text-secondary">
-          Google Drive 클라우드 동기화, 백업·복원, JSON·사진 이관 및 Cloudflare Workers AI 프록시를 관리합니다.
+          Google Drive 동기화, 백업·복원, 데이터 가져오기 및 AI·맥락 검색을 관리합니다.
         </p>
       </div>
 
@@ -579,8 +579,8 @@ export function SettingsPage() {
                   {storageMode === 'google_drive'
                     ? 'Google Drive 동기화'
                     : nativeAuth
-                      ? '로컬 테스트 모드 (기기 로컬 저장소)'
-                      : '로컬 테스트 모드 (브라우저 IndexedDB)'}
+                      ? '기기 임시 저장 모드'
+                      : '브라우저 임시 저장 모드'}
                 </h2>
                 {storageMode === 'google_drive' && nativeAuth && (
                   <span className="inline-flex shrink-0 flex-col items-center rounded-lg border border-status-ok/35 bg-status-ok/10 px-2 py-0.5 text-[10px] font-bold leading-tight text-status-ok whitespace-nowrap">
@@ -648,12 +648,12 @@ export function SettingsPage() {
           </div>
         </div>
 
-        {/* 백업 스냅샷 목록 */}
+        {/* 백업 기록 목록 */}
         <div className="space-y-2.5 border-t border-subtle pt-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 text-xs font-bold text-primary">
               <History className="h-4 w-4 text-velvet" />
-              백업 스냅샷 (주간 자동 + 수동 백업)
+              백업 기록 (주간 자동 + 수동 백업)
             </div>
             <div className="flex gap-2">
               <button
@@ -669,7 +669,7 @@ export function SettingsPage() {
                 onClick={() => void handleLoadBackups()}
                 className="rounded-xl border border-subtle bg-surface px-3 py-1.5 text-xs font-semibold text-secondary hover:text-primary"
               >
-                {loadingBackups ? '불러오는 중...' : '스냅샷 목록 조회'}
+                {loadingBackups ? '불러오는 중...' : '백업 목록 보기'}
               </button>
             </div>
           </div>
@@ -732,7 +732,7 @@ export function SettingsPage() {
           <div className="space-y-4 border-t border-subtle px-5 pb-5 pt-4">
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-2.5 rounded-xl border border-subtle bg-canvas/60 p-4">
-            <h3 className="text-xs font-bold text-primary">theater_db.json 가져오기</h3>
+            <h3 className="text-xs font-bold text-primary">백업 파일 가져오기</h3>
             <div className="flex flex-wrap gap-2 text-xs">
               <label className="flex cursor-pointer items-center gap-1.5">
                 <input
@@ -762,7 +762,7 @@ export function SettingsPage() {
               className="inline-flex items-center gap-1.5 rounded-xl bg-velvet px-3.5 py-2 text-xs font-bold text-white hover:bg-velvet-hover"
             >
               <Upload className="h-3.5 w-3.5" />
-              JSON 파일 선택
+              백업 파일 선택
             </button>
             <input
               ref={jsonInputRef}
@@ -779,9 +779,9 @@ export function SettingsPage() {
 
           <div className="flex flex-col justify-between space-y-2.5 rounded-xl border border-subtle bg-canvas/60 p-4">
             <div>
-              <h3 className="text-xs font-bold text-primary">theater_db.json 내보내기</h3>
+              <h3 className="text-xs font-bold text-primary">백업 파일 내보내기</h3>
               <p className="mt-1 text-[11px] text-secondary">
-                현재 저장된 전체 관극 기록을 표준 JSON 파일로 다운로드합니다.
+                현재 저장된 전체 관극 기록을 표준 백업 파일(.json)로 저장합니다.
               </p>
             </div>
             <div>
@@ -791,7 +791,7 @@ export function SettingsPage() {
                 className="inline-flex items-center gap-1.5 rounded-xl border border-subtle bg-surface px-3.5 py-2 text-xs font-bold text-primary hover:bg-elevated"
               >
                 <Download className="h-3.5 w-3.5" />
-                JSON 다운로드
+                백업 파일 저장
               </button>
             </div>
           </div>
@@ -894,10 +894,10 @@ export function SettingsPage() {
             <Sparkles className="h-5 w-5 shrink-0 text-spotlight" />
             <div className="min-w-0">
               <h2 className="text-sm font-bold text-primary">
-                맥락 추천 검색 설정 (Cloudflare Workers AI · bge-m3)
+                AI · 맥락 검색 연결
               </h2>
               <p className="text-[11px] text-secondary">
-                무상태(Zero-Storage) 프록시 URL을 연결하면 문장형 검색과 유사 관극 추천이 활성화됩니다.
+                AI 검색 서버를 연결하면 문장형 맥락 검색, 티켓 자동 인식, 아카이브 AI 질문이 활성화됩니다.
               </p>
             </div>
           </div>
@@ -928,7 +928,7 @@ export function SettingsPage() {
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
             <label htmlFor="worker-url" className="block text-xs font-bold text-primary">
-              Worker 엔드포인트 URL
+              AI 서버 주소 (Worker URL)
             </label>
             <input
               id="worker-url"
@@ -942,7 +942,7 @@ export function SettingsPage() {
 
           <div className="space-y-1.5">
             <label htmlFor="worker-client-key" className="block text-xs font-bold text-primary">
-              X-App-Client-Key (선택 · 이 기기 로컬에만 보관)
+              개인 접속 키 (선택 · 이 기기에만 보관)
             </label>
             <div className="relative flex items-center">
               <input
@@ -950,13 +950,13 @@ export function SettingsPage() {
                 type={showClientKey ? 'text' : 'password'}
                 value={clientKeyInput}
                 onChange={(e) => setClientKeyInput(e.target.value)}
-                placeholder="Worker에 APP_CLIENT_KEY Secret 설정 시 입력"
+                placeholder="Cloudflare에 APP_CLIENT_KEY 설정 시 입력"
                 className="w-full rounded-xl border border-subtle bg-elevated/60 py-2 pl-3.5 pr-10 text-base text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none sm:text-xs"
               />
               <button
                 type="button"
                 onClick={() => setShowClientKey((v) => !v)}
-                aria-label={showClientKey ? 'Client Key 숨기기' : 'Client Key 표시'}
+                aria-label={showClientKey ? '접속 키 숨기기' : '접속 키 표시'}
                 title={showClientKey ? '숨기기' : '입력값 보기'}
                 className="absolute right-2 rounded-lg p-1 text-secondary transition-colors hover:bg-surface hover:text-primary"
               >
@@ -966,10 +966,10 @@ export function SettingsPage() {
           </div>
         </div>
 
-        {/* Client Key 확인 · 재설정 안내 및 Cloudflare 대시보드 바로가기 */}
+        {/* 키 확인 · 재설정 안내 및 Cloudflare 대시보드 바로가기 */}
         <div className="space-y-1.5 rounded-xl border border-subtle bg-elevated/40 px-3.5 py-2.5 text-[11px] leading-relaxed text-secondary">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-bold text-primary">X-App-Client-Key 입력 · 재설정 안내</span>
+            <span className="font-bold text-primary">접속 키 · Gemini API 키 설정 안내</span>
             <a
               href="https://dash.cloudflare.com/"
               target="_blank"
@@ -981,26 +981,28 @@ export function SettingsPage() {
             </a>
           </div>
           <p>
-            • Worker 배포 시 직접 지정한{' '}
-            <code className="rounded bg-surface px-1 py-0.5 font-mono text-[10px] text-primary">
-              APP_CLIENT_KEY
-            </code>{' '}
-            값을 입력한 뒤 <strong>[프록시 설정 저장] → [Test @cf/baai/bge-m3]</strong>로
-            연결을 확인하세요. ({nativeAuth ? '이 기기에만' : '이 기기 브라우저에만'} 저장되며 Google Drive 백업에는 포함되지
-            않습니다.)
-          </p>
-          <p>
-            • 키가 기억나지 않으면{' '}
-            <strong>
-              Cloudflare 대시보드 → Workers &amp; Pages → 배포한 Worker → Settings → Variables and
-              Secrets
-            </strong>
-            에서{' '}
+            • 개인 접속 키(
             <code className="rounded bg-surface px-1 py-0.5 font-mono text-[10px] text-primary">
               APP_CLIENT_KEY
             </code>
-            를 새 값으로 변경(Edit)한 뒤 동일한 값을 입력해 주세요.{' '}
-            <span className="text-muted">(보안상 저장된 Secret 원문 재열람은 불가)</span>
+            )를 입력한 뒤 <strong>[연결 설정 저장] → [연결 테스트]</strong>로 상태를 확인하세요.
+            ({nativeAuth ? '이 기기에만' : '이 기기 브라우저에만'} 저장되며 Google Drive 백업에는 포함되지 않습니다.)
+          </p>
+          <p>
+            • Gemini AI 키 등록이나 접속 키 재설정은{' '}
+            <strong>
+              Cloudflare 대시보드 → Build → Compute &amp; AI → Workers &amp; Pages → 해당 Worker →
+              Settings → Variables and Secrets → Add (Type: Secret)
+            </strong>
+            에서{' '}
+            <code className="rounded bg-surface px-1 py-0.5 font-mono text-[10px] text-primary">
+              GEMINI_API_KEY
+            </code>{' '}
+            또는{' '}
+            <code className="rounded bg-surface px-1 py-0.5 font-mono text-[10px] text-primary">
+              APP_CLIENT_KEY
+            </code>
+            를 추가한 뒤 <strong>Deploy</strong>를 눌러 반영하세요.
           </p>
         </div>
 
@@ -1010,7 +1012,7 @@ export function SettingsPage() {
             onClick={() => void handleSaveWorkerConfig()}
             className="rounded-xl bg-velvet px-3.5 py-2 text-xs font-bold text-white hover:bg-velvet-hover"
           >
-            프록시 설정 저장
+            연결 설정 저장
           </button>
 
           {envDefaultWorkerUrl && !workerUrlInput.trim() && (
@@ -1019,7 +1021,7 @@ export function SettingsPage() {
               onClick={() => setWorkerUrlInput(envDefaultWorkerUrl)}
               className="rounded-xl border border-subtle bg-surface px-3 py-2 text-xs font-semibold text-secondary hover:text-primary"
             >
-              기본 URL 복원
+              기본 주소 복원
             </button>
           )}
 
@@ -1030,7 +1032,7 @@ export function SettingsPage() {
             className="inline-flex items-center gap-1.5 rounded-xl border border-subtle bg-elevated px-3.5 py-2 text-xs font-bold text-primary hover:bg-canvas disabled:opacity-50"
           >
             {testingWorker ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-            Test @cf/baai/bge-m3
+            연결 테스트
           </button>
 
           {workerTestResult && (
@@ -1044,7 +1046,7 @@ export function SettingsPage() {
               {workerTestResult.ok ? (
                 <>
                   <CheckCircle2 className="h-3.5 w-3.5" />
-                  연결 정상 ({workerTestResult.dims}d · {workerTestResult.latencyMs}ms)
+                  연결 정상 ({workerTestResult.latencyMs}ms)
                 </>
               ) : (
                 <>
@@ -1064,20 +1066,20 @@ export function SettingsPage() {
             >
               <Sparkles className="h-3.5 w-3.5" />
               {workerCapabilities.geminiConfigured
-                ? `Gemini AI 연결됨 (${workerCapabilities.geminiDefaultModel} / ${workerCapabilities.geminiLiteModel})`
-                : 'Worker에 GEMINI_API_KEY 시크릿 미등록'}
+                ? `Gemini AI 연결됨 (${workerCapabilities.geminiDefaultModel})`
+                : 'Gemini API 키 미등록'}
             </span>
           )}
         </div>
 
-        {/* 임베딩 인덱스 현황 & 일괄 갱신 */}
+        {/* 맥락 검색 색인 현황 & 일괄 갱신 */}
         <div className="space-y-3 rounded-xl border border-subtle bg-canvas/60 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-xs">
-              <span className="font-bold text-primary">임베딩 인덱스 상태: </span>
+              <span className="font-bold text-primary">맥락 검색 색인: </span>
               <span className="tabular-nums text-secondary">
                 전체 {embeddingStats.total}건 중{' '}
-                <strong className="text-status-ok">{embeddingStats.synced}건</strong> 완료 (미생성·변경{' '}
+                <strong className="text-status-ok">{embeddingStats.synced}건</strong> 완료 (대기{' '}
                 <strong
                   className={
                     embeddingStats.staleOrMissingIds.length > 0
@@ -1102,14 +1104,14 @@ export function SettingsPage() {
               ) : (
                 <RefreshCw className="h-3.5 w-3.5" />
               )}
-              미생성/변경분 임베딩 일괄 갱신
+              맥락 검색 색인 갱신
             </button>
           </div>
 
           {embeddingProgress.running && (
             <div className="space-y-1">
               <div className="flex justify-between text-[11px] font-semibold tabular-nums text-primary">
-                <span>배치 임베딩 생성 중...</span>
+                <span>맥락 검색 색인 생성 중...</span>
                 <span>
                   {embeddingProgress.completed} / {embeddingProgress.total}
                 </span>
@@ -1622,12 +1624,12 @@ export function SettingsPage() {
         )}
       </section>
 
-      {/* 6. 로그아웃 및 로컬 캐시 초기화 */}
+      {/* 6. 로그아웃 및 기기 캐시 초기화 */}
       <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-status-danger/30 bg-surface p-5 shadow-card">
         <div>
-          <h2 className="text-sm font-bold text-status-danger">로그아웃 및 로컬 캐시 초기화</h2>
+          <h2 className="text-sm font-bold text-status-danger">로그아웃 및 기기 캐시 초기화</h2>
           <p className="mt-0.5 text-xs text-secondary">
-            {nativeAuth ? '이 기기에' : '브라우저에'} 캐시된 관극 데이터·임베딩·임시저장·사진 캐시를 모두 비우고 초기 화면으로 돌아갑니다. (Google Drive 원본은 유지)
+            {nativeAuth ? '이 기기에' : '브라우저에'} 저장된 관극 기록·검색 색인·임시저장·사진 캐시를 모두 비우고 초기 화면으로 돌아갑니다. (Google Drive 원본은 유지)
           </p>
         </div>
         <button
@@ -1649,7 +1651,7 @@ export function SettingsPage() {
             ? `파일: ${pendingImportPayload.fileName} (${pendingImportPayload.count}편)\n${
                 importMode === 'replace'
                   ? '기존 목록을 모두 대체합니다. 계속할까요?'
-                  : '기존 ID 및 인스타 postKey와 겹치지 않는 신규 후기만 추가합니다.'
+                  : '기존 기록과 겹치지 않는 신규 후기만 추가하고 티켓 정보는 자동 연결합니다.'
               }`
             : ''
         }
@@ -1663,10 +1665,10 @@ export function SettingsPage() {
       {/* 백업 복원 확인 모달 */}
       <ConfirmDialog
         open={Boolean(restoreTarget)}
-        title="백업 스냅샷 복원"
+        title="백업 기록 복원"
         message={
           restoreTarget
-            ? `‘${restoreTarget.name}’ 시점으로 복원할까요?\n현재 최신 데이터는 복원 직전 pre_restore 백업 파일로 자동 대피 저장됩니다.`
+            ? `‘${restoreTarget.name}’ 시점으로 복원할까요?\n현재 최신 데이터는 복원 직전 별도 백업 파일로 자동 대피 저장됩니다.`
             : ''
         }
         confirmLabel="안전 복원"
@@ -1679,7 +1681,7 @@ export function SettingsPage() {
       {/* 로그아웃 초기화 확인 모달 */}
       <ConfirmDialog
         open={signOutDialogOpen}
-        title="로컬 캐시 초기화 및 로그아웃"
+        title="기기 캐시 초기화 및 로그아웃"
         message={
           nativeAuth
             ? '이 기기에 저장된 캐시와 미동기화 임시 저장본을 모두 지우고 초기 화면으로 이동할까요?'
@@ -1710,11 +1712,11 @@ export function SettingsPage() {
         onCancel={() => setPendingVenueMerge(null)}
       />
 
-      {/* 로컬 테스트 모드 → Google Drive 연결 전환 확인 모달 */}
+      {/* 임시 저장 모드 → Google Drive 연결 전환 확인 모달 */}
       <ConfirmDialog
         open={driveSwitchDialogOpen}
         title="Google Drive로 연결 전환"
-        message={`현재 로컬 모드에 ${reviews.length}편의 관극 기록이 있습니다.\nGoogle Drive에 기존 theater_db.json이 이미 존재하면 원격 데이터로 전환되며, 로컬 기록은 ${nativeAuth ? '기기 내부' : '브라우저 내부'} 백업에 안전 보관됩니다.\n(로컬 데이터를 유지하려면 먼저 JSON 다운로드를 권장합니다.)`}
+        message={`현재 임시 저장 모드에 ${reviews.length}편의 관극 기록이 있습니다.\nGoogle Drive에 기존 백업 데이터가 이미 존재하면 원격 데이터로 전환되며, 기존 기록은 ${nativeAuth ? '기기 내부' : '브라우저 내부'} 백업에 안전 보관됩니다.\n(현재 기록을 따로 보관하려면 먼저 백업 파일 저장을 권장합니다.)`}
         confirmLabel="Google Drive 연결"
         tone="primary"
         busy={switchingDrive}

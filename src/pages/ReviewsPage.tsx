@@ -8,6 +8,8 @@ import {
   FileText,
   Filter,
   ImagePlus,
+  LayoutGrid,
+  LayoutList,
   PenSquare,
   RotateCcw,
   ScanLine,
@@ -19,7 +21,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { HybridSearchBar } from '@/components/reviews/HybridSearchBar';
-import { ReviewCard } from '@/components/reviews/ReviewCard';
+import { ReviewCard, ReviewGridTile } from '@/components/reviews/ReviewCard';
 import { ReviewDetailSheet } from '@/components/reviews/ReviewDetailSheet';
 import { TicketScanModal } from '@/components/ticket/TicketScanModal';
 import {
@@ -52,6 +54,17 @@ import { getAllReviewPhotoFileIds, hasReviewBody } from '@/types/reviewHelpers';
 import type { TheaterReview } from '@/types/schema';
 
 const REVIEW_PAGE_SIZE = 40;
+const VIEW_MODE_STORAGE_KEY = 'dress-circle:reviews-view-mode';
+type ReviewsViewMode = 'list' | 'grid';
+
+function loadSavedViewMode(): ReviewsViewMode {
+  if (typeof window === 'undefined') return 'list';
+  try {
+    return window.localStorage.getItem(VIEW_MODE_STORAGE_KEY) === 'grid' ? 'grid' : 'list';
+  } catch {
+    return 'list';
+  }
+}
 
 export function ReviewsPage() {
   const navigate = useNavigate();
@@ -94,6 +107,18 @@ export function ReviewsPage() {
     null,
   );
   const [visibleCount, setVisibleCount] = useState(REVIEW_PAGE_SIZE);
+  const [viewMode, setViewMode] = useState<ReviewsViewMode>(loadSavedViewMode);
+
+  const handleChangeViewMode = (mode: ReviewsViewMode) => {
+    setViewMode(mode);
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(VIEW_MODE_STORAGE_KEY, mode);
+      } catch {
+        // private mode ignore
+      }
+    }
+  };
 
   useEffect(() => {
     setVisibleCount(REVIEW_PAGE_SIZE);
@@ -573,18 +598,6 @@ export function ReviewsPage() {
 
                 <button
                   type="button"
-                  onClick={() => {
-                    setScanTargetReview(null);
-                    setTicketScanOpen(true);
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-velvet px-3 py-1.5 text-xs font-bold text-white shadow-sm transition-colors hover:bg-velvet-hover"
-                >
-                  <ScanLine className="h-3.5 w-3.5" />
-                  티켓 스캔
-                </button>
-
-                <button
-                  type="button"
                   onClick={() => setFiltersExpanded((v) => !v)}
                   className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
                     filtersExpanded || hasActiveFilters
@@ -600,63 +613,40 @@ export function ReviewsPage() {
           );
         })()}
 
-        {/* 기록 유형 3분할 칩 + 날짜 미확정 빠른 토글 (티켓 기록 또는 미확정 기록 존재 시 노출) */}
-        {(recordCounts.ticketOnly > 0 ||
-          searchFilter.recordType !== 'all' ||
-          dateUncertainCount > 0 ||
-          searchFilter.dateUncertainOnly) && (
+        {/* 기록 유형 3분할 칩 (티켓 기록 존재 시 컴팩트 1줄 노출) */}
+        {(recordCounts.ticketOnly > 0 || searchFilter.recordType !== 'all') && (
           <div className="flex flex-wrap items-center gap-2">
-            {(recordCounts.ticketOnly > 0 || searchFilter.recordType !== 'all') && (
-              <div
-                role="group"
-                aria-label="기록 유형 필터"
-                className="inline-flex flex-wrap items-center gap-1 rounded-2xl border border-subtle bg-surface p-1 shadow-card"
-              >
-                {(
-                  [
-                    ['all', `전체 ${recordCounts.total}`],
-                    ['with_review', `후기만 ${recordCounts.withReview}`],
-                    ['ticket_only', `티켓 기록 ${recordCounts.ticketOnly}`],
-                  ] as Array<[RecordTypeFilter, string]>
-                ).map(([val, label]) => {
-                  const active = searchFilter.recordType === val;
-                  return (
-                    <button
-                      key={val}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => setSearchFilter({ recordType: val })}
-                      className={`inline-flex items-center gap-1 rounded-xl px-3 py-1 text-xs font-bold tabular-nums transition-colors ${
-                        active
-                          ? 'bg-velvet text-white'
-                          : 'text-secondary hover:bg-elevated hover:text-primary'
-                      }`}
-                    >
-                      {val === 'ticket_only' && <Ticket className="h-3 w-3" />}
-                      <span>{label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {(dateUncertainCount > 0 || searchFilter.dateUncertainOnly) && (
-              <button
-                type="button"
-                aria-pressed={searchFilter.dateUncertainOnly}
-                onClick={() =>
-                  setSearchFilter({ dateUncertainOnly: !searchFilter.dateUncertainOnly })
-                }
-                className={`inline-flex items-center gap-1.5 rounded-2xl border px-3 py-1.5 text-xs font-bold tabular-nums shadow-card transition-colors ${
-                  searchFilter.dateUncertainOnly
-                    ? 'border-status-warn bg-status-warn text-white'
-                    : 'border-status-warn/35 bg-surface text-status-warn hover:bg-status-warn/10'
-                }`}
-              >
-                <CalendarClock className="h-3.5 w-3.5" />
-                <span>날짜 미확정 {dateUncertainCount}</span>
-              </button>
-            )}
+            <div
+              role="group"
+              aria-label="기록 유형 필터"
+              className="inline-flex flex-wrap items-center gap-1 rounded-2xl border border-subtle bg-surface p-1 shadow-card"
+            >
+              {(
+                [
+                  ['all', `전체 ${recordCounts.total}`],
+                  ['with_review', `후기만 ${recordCounts.withReview}`],
+                  ['ticket_only', `티켓 기록 ${recordCounts.ticketOnly}`],
+                ] as Array<[RecordTypeFilter, string]>
+              ).map(([val, label]) => {
+                const active = searchFilter.recordType === val;
+                return (
+                  <button
+                    key={val}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setSearchFilter({ recordType: val })}
+                    className={`inline-flex items-center gap-1 rounded-xl px-3 py-1 text-xs font-bold tabular-nums transition-colors ${
+                      active
+                        ? 'bg-velvet text-white'
+                        : 'text-secondary hover:bg-elevated hover:text-primary'
+                    }`}
+                  >
+                    {val === 'ticket_only' && <Ticket className="h-3 w-3" />}
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
 
@@ -905,7 +895,9 @@ export function ReviewsPage() {
             </label>
 
             <label className="flex w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-xl border border-subtle bg-elevated/60 px-3 py-2 text-xs font-semibold text-primary">
-              <span className="truncate">날짜 미확정만 보기</span>
+              <span className="truncate tabular-nums">
+                날짜 미확정만 보기{dateUncertainCount > 0 ? ` (${dateUncertainCount})` : ''}
+              </span>
               <input
                 type="checkbox"
                 checked={searchFilter.dateUncertainOnly}
@@ -917,8 +909,8 @@ export function ReviewsPage() {
         )}
       </section>
 
-      {/* B-1: 후기 대기 티켓 인박스 (티켓만 먼저 등록해 둔 최근 관람 → 자유 메모 또는 완성본 1초 연결) */}
-      {waitingTickets.length > 0 && searchFilter.recordType !== 'with_review' && (
+      {/* B-1 (B안): 후기 대기 티켓 인박스 — 기본 피드는 깔끔하게 유지하고 '티켓 기록' 탭 선택 시에만 노출 */}
+      {waitingTickets.length > 0 && searchFilter.recordType === 'ticket_only' && (
         <div
           role="region"
           aria-label="후기 대기 티켓 인박스"
@@ -942,6 +934,17 @@ export function ReviewsPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setScanTargetReview(null);
+                  setTicketScanOpen(true);
+                }}
+                className="inline-flex items-center gap-1 rounded-xl bg-velvet px-2.5 py-1.5 text-[11px] font-bold text-white transition-colors hover:bg-velvet-hover"
+              >
+                <ScanLine className="h-3 w-3" />
+                티켓 스캔
+              </button>
               <button
                 type="button"
                 onClick={() =>
@@ -1178,8 +1181,8 @@ export function ReviewsPage() {
         </div>
       )}
 
-      {/* 결과 요약 헤더 */}
-      <div className="flex items-center justify-between px-1 text-xs text-secondary">
+      {/* 결과 요약 헤더 + 목록/사진 그리드 보기 전환 */}
+      <div className="flex items-center justify-between gap-2 px-1 text-xs text-secondary">
         <div className="flex items-center gap-1.5">
           <Filter className="h-3.5 w-3.5 text-muted" />
           <span className="tabular-nums">
@@ -1187,9 +1190,44 @@ export function ReviewsPage() {
             {reviews.length !== filteredMatches.length ? ` (전체 ${reviews.length}편 중)` : ''}
           </span>
         </div>
+
+        <div
+          role="group"
+          aria-label="보기 방식"
+          className="inline-flex items-center gap-0.5 rounded-xl border border-subtle bg-surface p-0.5 shadow-card"
+        >
+          <button
+            type="button"
+            aria-label="목록 보기"
+            aria-pressed={viewMode === 'list'}
+            onClick={() => handleChangeViewMode('list')}
+            className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold transition-colors ${
+              viewMode === 'list'
+                ? 'bg-velvet text-white'
+                : 'text-secondary hover:bg-elevated hover:text-primary'
+            }`}
+          >
+            <LayoutList className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">목록</span>
+          </button>
+          <button
+            type="button"
+            aria-label="사진 그리드 보기"
+            aria-pressed={viewMode === 'grid'}
+            onClick={() => handleChangeViewMode('grid')}
+            className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold transition-colors ${
+              viewMode === 'grid'
+                ? 'bg-velvet text-white'
+                : 'text-secondary hover:bg-elevated hover:text-primary'
+            }`}
+          >
+            <LayoutGrid className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">그리드</span>
+          </button>
+        </div>
       </div>
 
-      {/* 후기 카드 리스트 */}
+      {/* 후기 카드 리스트 또는 인스타형 사진 그리드 */}
       {filteredMatches.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-subtle bg-surface px-6 py-14 text-center">
           <p className="text-sm font-bold text-primary">
@@ -1201,7 +1239,7 @@ export function ReviewsPage() {
           </p>
           <p className="mt-1 text-xs text-secondary">
             {reviews.length === 0
-              ? '첫 관극 후기를 작성하거나 설정에서 theater_db.json을 가져오세요.'
+              ? '첫 관극 후기를 작성하거나 설정에서 백업 파일을 가져오세요.'
               : searchFilter.missingPhotosOnly && missingPhotoCount === 0
                 ? '사진 미첨부 후기가 모두 정리되었습니다. 전체 후기 목록으로 돌아가세요.'
                 : '검색어나 필터 조건을 완화해 다시 찾아보세요.'}
@@ -1230,26 +1268,48 @@ export function ReviewsPage() {
         </div>
       ) : (
         <div className="space-y-3">
-          {filteredMatches.slice(0, visibleCount).map((match) => (
-            <ReviewCard
-              key={match.review.id}
-              review={match.review}
-              rewatchInfo={rewatchMap.get(match.review.id)}
-              maskPersonalCode={maskPersonalCode}
-              matchReasons={match.reasons}
-              snippet={match.snippet}
-              uploadingPhotos={uploadingPhotoReviewId === match.review.id}
-              onOpenDetail={(id) => setSelectedReviewId(id)}
-              onWriteReview={(id) => navigate(`/compose?edit=${encodeURIComponent(id)}`)}
-              onQuickAddPhotos={handleQuickAddPhotos}
-              onCopied={(title) =>
-                showToast(`‘${title}’ 후기를 클립보드에 복사했습니다.`, 'ok')
-              }
-              onCopyFailed={() =>
-                showToast('클립보드 복사에 실패했습니다. 상세 화면에서 본문을 직접 복사해 주세요.', 'warn')
-              }
-            />
-          ))}
+          {viewMode === 'grid' ? (
+            <div
+              role="list"
+              aria-label="사진 그리드 피드"
+              className="grid grid-cols-3 gap-1.5 sm:gap-2.5 md:grid-cols-4"
+            >
+              {filteredMatches.slice(0, visibleCount).map((match) => (
+                <div key={match.review.id} role="listitem">
+                  <ReviewGridTile
+                    review={match.review}
+                    rewatchInfo={rewatchMap.get(match.review.id)}
+                    onOpenDetail={(id) => setSelectedReviewId(id)}
+                  />
+                </div>
+              ))}
+            </div>
+          ) : (
+            filteredMatches.slice(0, visibleCount).map((match) => (
+              <ReviewCard
+                key={match.review.id}
+                review={match.review}
+                rewatchInfo={rewatchMap.get(match.review.id)}
+                maskPersonalCode={maskPersonalCode}
+                matchReasons={match.reasons}
+                snippet={match.snippet}
+                showMissingPhotoBadge={searchFilter.missingPhotosOnly}
+                uploadingPhotos={uploadingPhotoReviewId === match.review.id}
+                onOpenDetail={(id) => setSelectedReviewId(id)}
+                onWriteReview={(id) => navigate(`/compose?edit=${encodeURIComponent(id)}`)}
+                onQuickAddPhotos={handleQuickAddPhotos}
+                onCopied={(title) =>
+                  showToast(`‘${title}’ 후기를 클립보드에 복사했습니다.`, 'ok')
+                }
+                onCopyFailed={() =>
+                  showToast(
+                    '클립보드 복사에 실패했습니다. 상세 화면에서 본문을 직접 복사해 주세요.',
+                    'warn',
+                  )
+                }
+              />
+            ))
+          )}
 
           {filteredMatches.length > visibleCount && (
             <div className="pt-2 text-center">

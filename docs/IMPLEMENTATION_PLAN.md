@@ -5,7 +5,7 @@
 > - **2부 (데이터·포맷터·검색·Workers AI·이관·마일스톤):** [SPEC_2_DATA_EXEC.md](./SPEC_2_DATA_EXEC.md)
 > - **모바일 마스터 계획 (iOS 중심):** [MOBILE_IMPLEMENTATION_PLAN.md](./MOBILE_IMPLEMENTATION_PLAN.md)
 > - **iOS 개발 작업지시서:** [SPEC_MOBILE_IOS.md](./SPEC_MOBILE_IOS.md)
-> - **현재 상태 (2026-12-30):** **M1~M6 + iOS 전환 Phase 1~4 + 실물 티켓 전수 통합 + 날짜 미확정 지원 + Phase 1(티켓 4꼭짓점 크롭·필터·Gemini OCR + 3모드 글쓰기 스튜디오 + B-1 대기 티켓 인박스 + Apple 단축어 URL Scheme) + Phase 2(B-2 티켓북 갤러리·극장별 좌석 시야 도감·연간 티켓 지출 분석 / B-3 아카이브 AI Q&A / B-4 연간 관극 리캡 / B-5 날짜 미확정 티켓 추적 도우미 & 인라인 즉시 확정) + 상세 시트 읽기 중심 티켓 후배치·접이식 UX 개편 완료** (`npm run typecheck` 0오류, Vitest 13스위트 128건 + Worker node:test 7건 + Python unittest 10건 = 총 145건 통과, 웹 PWA + Capacitor + Cloudflare Worker `--dry-run` 빌드 검증 완료)
+> - **현재 상태 (2026-12-30):** **M1~M6 + iOS 전환 Phase 1~4 + 실물 티켓 전수 통합 + 날짜 미확정 지원 + Phase 1(티켓 4꼭짓점 크롭·필터·Gemini OCR + 3모드 글쓰기 스튜디오 + B-1 대기 티켓 인박스 + Apple 단축어 URL Scheme) + Phase 2(B-2 티켓북·시야·지출 / B-3 아카이브 AI Q&A / B-4 연간 리캡 / B-5 날짜 도우미) + 상용 감성 4단계 UX 개편(홈 상단 다이어트 · B안 인박스 · 인스타형 사진 그리드 & 상세 큰 사진 캐러셀 · 매거진 본문 · 카드 경량화 · 설정 용어 순화) 완료** (`npm run typecheck` 0오류, Vitest 13스위트 128건 + Worker node:test 7건 + Python unittest 10건 = 총 145건 통과, 웹 PWA + Capacitor + Cloudflare Worker `--dry-run` 빌드 검증 완료)
 
 ---
 
