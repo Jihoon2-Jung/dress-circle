@@ -93,7 +93,7 @@ flowchart TD
 | `src/pages/ComposePage.tsx` | 수정 | `handleSave(true)` 시 `copyTextToClipboard()` 반환값(`boolean`) 체크 후 실패 경고 토스트 분기 |
 | `src/pages/ReviewsPage.tsx` · `ArchivePage.tsx` · `SettingsPage.tsx` · `src/index.css` | 수정 | 모바일 `<select>` 폰트 크기 `text-base sm:text-xs` + `grid-cols-1`/`w-full min-w-0 max-w-full`/전역 `select` 폭 제약으로 iOS WKWebView 긴 옵션 가로 오버플로 차단 |
 | `ios/**` | 신규 | `npx cap add ios --packagemanager SPM` + Swift 플러그인/뷰컨트롤러/SceneDelegate/xcconfig/Info.plist/pbxproj/1024px AppIcon & Splash |
-| `.github/workflows/ios-ipa.yml` | 신규 | `xcode-27` 무서명 `.ipa` 빌드 + Secrets 검증 + `VITE_EMBEDDING_WORKER_URL` 주입 + Python 임포터 CI용 격리 venv `Pillow` 설치 + Info.plist 권한/OAuth 검증 |
+| `.github/workflows/ios-ipa.yml` | 신규 · 개선 | `xcode-27` 기본 + 혼잡 우회용 `runner` 선택(`macos-26-intel`/`macos-26`/`macos-15-intel`), `timeout-minutes: 40`, `actions/cache@v4` 기반 SPM(`ios/SourcePackages`)·Xcode `DerivedData` 캐싱, `skip_tests` 옵션, Secrets 검증 + `VITE_EMBEDDING_WORKER_URL` 주입 + Info.plist 권한/OAuth 검증 |
 | `tests/mobileNative.test.ts` · `tests/photoLightbox.test.tsx` · `tests/ticketRecords.test.tsx` | 신규 | 네이티브 인증/스토어/클립보드/앨범피커/브릿지 단위 테스트 + `PhotoLightbox` 줌/Ghost-Click/`BottomSheet` 잠금 + 티켓/모바일 필터 폭 제약 회귀 테스트 |
 
 ---

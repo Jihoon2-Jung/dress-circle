@@ -1689,9 +1689,9 @@ class DressCircleViewController: CAPBridgeViewController {
 2. **`Splash.imageset/` (`splash-2732x2732.png` 등 3장):**
    * `#FAF8F5` (라이트 캔버스) 배경 중앙에 시어터 엠블럼을 배치한 `2732×2732` PNG를 생성하고 `LaunchScreen.storyboard`와 연결합니다.
 
-### 6.9 `.github/workflows/ios-ipa.yml` (신규 생성)
+### 6.9 `.github/workflows/ios-ipa.yml` (신규 생성 · CI 최적화 반영)
 
-`../JH_Wine_Forest/.github/workflows/ios-ipa.yml`을 기반으로 하되, `JH_Dress_Circle`에 맞게 `bundle_id` 기본값, Python 단위 테스트, `VITE_EMBEDDING_WORKER_URL` 주입, `Info.plist` 카메라 권한 3종 검증을 추가합니다.
+`../JH_Wine_Forest/.github/workflows/ios-ipa.yml`을 기반으로 하되, `JH_Dress_Circle`에 맞게 `bundle_id` 기본값, `VITE_EMBEDDING_WORKER_URL` 주입, `Info.plist` 카메라 권한 3종 검증을 추가하고, `timeout-minutes: 40`, 선택적 `runner`(`xcode-27` 혼잡 시 `macos-26-intel`/`macos-26` 우회) · `skip_tests` 입력, `actions/cache@v4` 기반 SPM(`ios/SourcePackages`) 및 Xcode `ios/DerivedData` 캐싱을 적용합니다. (중복 `typecheck` 및 Ubuntu `deploy.yml`에서 이미 검증되는 Python 임포터 테스트는 macOS 빌드에서 제외)
 
 ```yaml
 name: Build iOS Unsigned IPA (Xcode 27)
@@ -1709,6 +1709,21 @@ on:
         required: false
         default: false
         type: boolean
+      runner:
+        description: 'macOS 러너 선택 (xcode-27 혼잡 시 macos-26-intel 또는 macos-26으로 우회 가능)'
+        required: false
+        default: 'xcode-27'
+        type: choice
+        options:
+          - xcode-27
+          - macos-26-intel
+          - macos-26
+          - macos-15-intel
+      skip_tests:
+        description: 'Vitest 단위 테스트 건너뛰기 (deploy.yml 통과 커밋 재빌드 시 시간 단축)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -1719,18 +1734,21 @@ concurrency:
 
 jobs:
   build-ios-ipa:
-    name: Build Unsigned iOS IPA (xcode-27)
-    runs-on: xcode-27
-    timeout-minutes: 30
+    name: Build Unsigned iOS IPA (${{ inputs.runner || 'xcode-27' }})
+    runs-on: ${{ inputs.runner || 'xcode-27' }}
+    timeout-minutes: 40
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
 
       - name: Print runner & Xcode environment
+        id: env
         run: |
           sw_vers
           uname -m
           xcodebuild -version
+          XCODE_VER="$(xcodebuild -version | tr '\n' ' ' | sed -E 's/[^A-Za-z0-9._-]+/-/g; s/^-+|-+$//g')"
+          echo "xcode_version=${XCODE_VER}" >> "$GITHUB_OUTPUT"
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -1741,12 +1759,9 @@ jobs:
       - name: Install npm dependencies
         run: npm ci
 
-      - name: Run typecheck & unit tests
-        run: |
-          npm run typecheck
-          npm run test
-          python3 -m venv /tmp/ci-py && /tmp/ci-py/bin/pip install --quiet Pillow
-          /tmp/ci-py/bin/python -m unittest discover -s tests -p "test_*.py" -v
+      - name: Run unit tests (Vitest)
+        if: ${{ !inputs.skip_tests }}
+        run: npm run test
 
       - name: Build Capacitor web bundle & sync iOS
         env:
@@ -1826,6 +1841,18 @@ jobs:
             plutil -lint ios/App/App.xcodeproj/project.pbxproj
           fi
 
+      - name: Cache Swift Package dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ios/SourcePackages
+            ~/Library/Caches/org.swift.swiftpm
+            ios/App/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+          key: spm-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.xcode_version }}-${{ hashFiles('ios/App/CapApp-SPM/Package.swift', 'ios/App/App.xcodeproj/project.pbxproj') }}
+          restore-keys: |
+            spm-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.xcode_version }}-
+            spm-${{ runner.os }}-${{ runner.arch }}-
+
       - name: Resolve Swift Package dependencies
         run: |
           xcodebuild \
@@ -1834,8 +1861,20 @@ jobs:
             -scheme App \
             -clonedSourcePackagesDirPath ios/SourcePackages
 
+      - name: Cache Xcode DerivedData
+        uses: actions/cache@v4
+        with:
+          path: ios/DerivedData
+          key: derived-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.xcode_version }}-${{ inputs.bundle_id || 'com.jihoon.dresscircle' }}-${{ hashFiles('ios/App/CapApp-SPM/Package.swift', 'ios/App/App.xcodeproj/project.pbxproj', 'ios/App/App/**/*.swift', 'ios/App/App/Info.plist') }}
+          restore-keys: |
+            derived-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.xcode_version }}-${{ inputs.bundle_id || 'com.jihoon.dresscircle' }}-
+            derived-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.xcode_version }}-
+
       - name: Build unsigned iOS Release app
         run: |
+          # 캐시된 SPM/중간 오브젝트는 재사용하되 최종 App.app·웹 번들·Info.plist(OAuth 치환)는 매번 새로 조립
+          rm -rf ios/DerivedData/Build/Products/Release-iphoneos/App.app
+          touch ios/App/App/Info.plist ios/App/Config/Local.xcconfig
           xcodebuild \
             -project ios/App/App.xcodeproj \
             -scheme App \
