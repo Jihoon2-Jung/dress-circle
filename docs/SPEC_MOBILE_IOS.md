@@ -22,7 +22,7 @@
 | **사진 첨부 · 티켓 스캔 전략** | 일반 후기 다중 사진: `Camera.chooseFromGallery()` (최대 10장, `1024px`) · 실물 티켓 스캔: `Camera.takePhoto()` / `Camera.chooseFromGallery({ limit: 1 })` (`2048px` → 앱 내 4꼭짓점 원근 보정 후 `1024px` WebP 저장, 레거시 `getPhoto`/`pickImages` 미사용) |
 | **클립보드 · URL Scheme 브릿지** | `@capacitor/clipboard` (`UIPasteboard`) + `Info.plist` `CFBundleURLTypes:1` `dresscircle://` (`import?mode=memo|paste&text=...`, `scan`) · `initAppUrlOpenListener` |
 | **Worker CORS** | `ALLOWED_ORIGINS`에 `capacitor://localhost,https://localhost` 포함 |
-| **Mac / CI 빌드 환경** | Intel Mac(`x86_64`) → 로컬 Xcode 미설치, **GitHub Actions (`xcode-27`) 무서명 `.ipa` 빌드** + Sideloadly/SideStore 무료 서명 |
+| **Mac / CI 빌드 환경** | Intel Mac(`x86_64`) → 로컬 Xcode 미설치, **GitHub Actions (`macos-26-intel` 기본 · `xcode-27` 옵션) 무서명 `.ipa` 빌드** + Sideloadly/SideStore 무료 서명 |
 
 ### 0.2 AI 구현자 절대 준수 6원칙
 
@@ -1691,10 +1691,10 @@ class DressCircleViewController: CAPBridgeViewController {
 
 ### 6.9 `.github/workflows/ios-ipa.yml` (신규 생성 · CI 최적화 반영)
 
-`../JH_Wine_Forest/.github/workflows/ios-ipa.yml`을 기반으로 하되, `JH_Dress_Circle`에 맞게 `bundle_id` 기본값, `VITE_EMBEDDING_WORKER_URL` 주입, `Info.plist` 카메라 권한 3종 검증을 추가하고, `timeout-minutes: 40`, 선택적 `runner`(`xcode-27` 혼잡 시 `macos-26-intel`/`macos-26` 우회) · `skip_tests` 입력, `actions/cache@v4` 기반 SPM(`ios/SourcePackages`) 및 Xcode `ios/DerivedData` 캐싱을 적용합니다. (중복 `typecheck` 및 Ubuntu `deploy.yml`에서 이미 검증되는 Python 임포터 테스트는 macOS 빌드에서 제외)
+`../JH_Wine_Forest/.github/workflows/ios-ipa.yml`을 기반으로 하되, `JH_Dress_Circle`에 맞게 `bundle_id` 기본값, `VITE_EMBEDDING_WORKER_URL` 주입, `Info.plist` 카메라 권한 3종 검증을 추가하고, `timeout-minutes: 40`, `macos-26-intel` 기본 러너(`Xcode 26.6`, Intel 풀로 ARM64 혼잡 우회) + 필요 시 `xcode-27`/`macos-26`/`macos-15-intel` 선택 · `skip_tests` 입력, `actions/cache@v4` 기반 SPM(`ios/SourcePackages`) 및 Xcode `ios/DerivedData` 캐싱을 적용합니다. (중복 `typecheck` 및 Ubuntu `deploy.yml`에서 이미 검증되는 Python 임포터 테스트는 macOS 빌드에서 제외)
 
 ```yaml
-name: Build iOS Unsigned IPA (Xcode 27)
+name: Build iOS Unsigned IPA
 
 on:
   workflow_dispatch:
@@ -1710,14 +1710,14 @@ on:
         default: false
         type: boolean
       runner:
-        description: 'macOS 러너 선택 (xcode-27 혼잡 시 macos-26-intel 또는 macos-26으로 우회 가능)'
+        description: 'macOS 러너 선택 (기본: macos-26-intel / Xcode 26.6 안정 풀 · Xcode 27 필요 시 xcode-27 선택)'
         required: false
-        default: 'xcode-27'
+        default: 'macos-26-intel'
         type: choice
         options:
-          - xcode-27
           - macos-26-intel
           - macos-26
+          - xcode-27
           - macos-15-intel
       skip_tests:
         description: 'Vitest 단위 테스트 건너뛰기 (deploy.yml 통과 커밋 재빌드 시 시간 단축)'
@@ -1734,8 +1734,8 @@ concurrency:
 
 jobs:
   build-ios-ipa:
-    name: Build Unsigned iOS IPA (${{ inputs.runner || 'xcode-27' }})
-    runs-on: ${{ inputs.runner || 'xcode-27' }}
+    name: Build Unsigned iOS IPA (${{ inputs.runner || 'macos-26-intel' }})
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 40
     steps:
       - name: Checkout repository
@@ -2012,7 +2012,7 @@ jobs:
 1. GitHub 저장소 **Settings → Secrets and variables → Actions** 등록:
    * `GOOGLE_IOS_CLIENT_ID`: 발급받은 `xxxx.apps.googleusercontent.com`
    * `VITE_EMBEDDING_WORKER_URL` *(선택)*: 기본 Cloudflare Worker URL을 앱 번들에 내장하려면 등록
-2. **Actions → `Build iOS Unsigned IPA (Xcode 27)` → `Run workflow`** 실행 → 완료 후 `JH-Dress-Circle-iOS-unsigned-ipa` 아티팩트 다운로드 및 압축 해제.
+2. **Actions → `Build iOS Unsigned IPA` → `Run workflow`** 실행(기본 `macos-26-intel`, Xcode 27 필요 시 `runner: xcode-27` 선택) → 완료 후 `JH-Dress-Circle-iOS-unsigned-ipa` 아티팩트 다운로드 및 압축 해제.
 3. **Sideloadly (또는 SideStore)로 iPhone 설치:**
    * `Advanced Options`에서 `Use automatic bundle ID` 해제(`com.jihoon.dresscircle` 유지) 후 Apple ID로 서명·설치.
    * iPhone **설정 → 일반 → VPN 및 기기 관리 → 개발자 앱 신뢰** + **설정 → 개인정보 보호 및 보안 → 개발자 모드** 켜기.

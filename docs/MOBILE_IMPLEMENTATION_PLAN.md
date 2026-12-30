@@ -24,7 +24,7 @@
 | **네이티브 Google 인증** | **경량 커스텀 SPM 로컬 플러그인 (`GoogleDriveAuth` + `GoogleSignIn-iOS` `>= 10.0.0`)** | CocoaPods 미사용(`GoogleSignIn-iOS`는 `project.pbxproj`에만 등록, `CapApp-SPM/Package.swift` 직접 수정 금지); `restoreSession`·`getAccessToken` 모두 `NSURLErrorDomain` 체인 추적(`NETWORK_ERROR`)으로 오프라인 세션 보존 |
 | **OAuth 스코프 및 프로젝트** | `https://www.googleapis.com/auth/drive.file` (**기존 웹과 동일 Google Cloud 프로젝트** + 동의 화면 **프로덕션 게시**) | PC 웹과 iPhone이 동일 `JH_Dress_Circle/` 폴더 공유 + 7일 만료 없는 영구 자동 로그인 |
 | **UX 하드닝 범위 (A3)** | **`JH_Wine_Forest` 2차 감사(2026-12-05) 검증 항목 전체 이식** | `BottomSheet` 3중 스크롤 차단, `PhotoLightbox` 핀치·드래그 줌/Ghost-Click 차단, `appStateChange` 30초 쓰로틀 복귀 동기화, 모바일 `<select>` 16px 보정, `SyncEngine` `onSaved` 훅 |
-| **iOS 빌드 & 서명 경로** | **GitHub Actions (`xcode-27`) 무서명 `.ipa` → Sideloadly / SideStore 무료 서명** | Intel Mac(`x86_64`)에서 Xcode 27 미지원 대응 (7일 덮어쓰기 연장 시 데이터 유지; 추후 연 \$99 TestFlight 90일 전환 가능) |
+| **iOS 빌드 & 서명 경로** | **GitHub Actions (`macos-26-intel` 기본 · `xcode-27` 옵션) 무서명 `.ipa` → Sideloadly / SideStore 무료 서명** | 로컬 Xcode 미설치 환경 대응 (`macos-26-intel` Xcode 26.6 기본, 필요 시 `xcode-27` 선택 · 7일 덮어쓰기 연장 시 데이터 유지; 추후 연 \$99 TestFlight 90일 전환 가능) |
 | **웹 선행 안정화** | **이미 완료 (별도 단계 생략)** | 커밋 `bc3d2b3`~`50a9d58`에서 사진 지연 삭제, `ConflictModal` 반환 체크, 에러 처리, 드래프트 타임스탬프, 순수 초성 Worker 제외, 웹 GIS 1시간 캐시 모두 반영 완료 |
 
 ---
@@ -45,7 +45,7 @@ flowchart TD
     SRC -->|"npm run build (base: '/dress-circle/' + VitePWA)"| WEB["GitHub Pages (PC/모바일 웹 PWA)"]
     SRC -->|"npm run build:mobile (mode: capacitor, base: './')"| CAP_DIST["dist/ Capacitor 번들 (SW · Web GIS 제거)"]
 
-    CAP_DIST -->|"GitHub Actions (xcode-27) npx cap sync ios"| GHA["Xcode 27 + GoogleSignIn-iOS (SPM) + Local.xcconfig"]
+    CAP_DIST -->|"GitHub Actions (macos-26-intel / xcode-27) npx cap sync ios"| GHA["Xcode 26.6/27 + GoogleSignIn-iOS (SPM) + Local.xcconfig"]
     IOS_DIR --> GHA
     GHA -->|"무서명 .ipa 다운로드 → Sideloadly / SideStore"| IPHONE["iPhone (JH Dress Circle iOS 앱)"]
 
@@ -93,7 +93,7 @@ flowchart TD
 | `src/pages/ComposePage.tsx` | 수정 | `handleSave(true)` 시 `copyTextToClipboard()` 반환값(`boolean`) 체크 후 실패 경고 토스트 분기 |
 | `src/pages/ReviewsPage.tsx` · `ArchivePage.tsx` · `SettingsPage.tsx` · `src/index.css` | 수정 | 모바일 `<select>` 폰트 크기 `text-base sm:text-xs` + `grid-cols-1`/`w-full min-w-0 max-w-full`/전역 `select` 폭 제약으로 iOS WKWebView 긴 옵션 가로 오버플로 차단 |
 | `ios/**` | 신규 | `npx cap add ios --packagemanager SPM` + Swift 플러그인/뷰컨트롤러/SceneDelegate/xcconfig/Info.plist/pbxproj/1024px AppIcon & Splash |
-| `.github/workflows/ios-ipa.yml` | 신규 · 개선 | `xcode-27` 기본 + 혼잡 우회용 `runner` 선택(`macos-26-intel`/`macos-26`/`macos-15-intel`), `timeout-minutes: 40`, `actions/cache@v4` 기반 SPM(`ios/SourcePackages`)·Xcode `DerivedData` 캐싱, `skip_tests` 옵션, Secrets 검증 + `VITE_EMBEDDING_WORKER_URL` 주입 + Info.plist 권한/OAuth 검증 |
+| `.github/workflows/ios-ipa.yml` | 신규 · 개선 | `macos-26-intel`(Xcode 26.6) 기본 + 필요 시 `xcode-27`/`macos-26`/`macos-15-intel` 선택, `timeout-minutes: 40`, `actions/cache@v4` 기반 SPM(`ios/SourcePackages`)·Xcode `DerivedData` 캐싱, `skip_tests` 옵션, Secrets 검증 + `VITE_EMBEDDING_WORKER_URL` 주입 + Info.plist 권한/OAuth 검증 |
 | `tests/mobileNative.test.ts` · `tests/photoLightbox.test.tsx` · `tests/ticketRecords.test.tsx` | 신규 | 네이티브 인증/스토어/클립보드/앨범피커/브릿지 단위 테스트 + `PhotoLightbox` 줌/Ghost-Click/`BottomSheet` 잠금 + 티켓/모바일 필터 폭 제약 회귀 테스트 |
 
 ---
@@ -120,7 +120,7 @@ flowchart TD
 | **M1** | 없음 | Cloudflare Worker `wrangler.toml` CORS 추가, Capacitor 8 패키지 설치, `package.json` 스크립트, `.gitattributes`, `capacitor.config.ts`, `tsconfig.json` | `npm run typecheck && npm run build` (`dist/sw.js` + `/dress-circle/`) 및 `npm run build:mobile` (`dist/sw.js` 없음 + `./` + GIS 스크립트 제거) 모두 성공 |
 | **M2** | M1 | `googleDriveAuth.ts`, `nativeGoogleAuthAdapter.ts`, `googleAuth.ts`, `nativeBridge.ts`, `clipboard.ts`, `photoPicker.ts`, `photoLoader.ts`, `localCache.ts`, `syncEngine.ts`, `useTheaterStore.ts`, UI/UX 하드닝(`BottomSheet`, `PhotoLightbox`, `AppShell`, `SmartPasteModal`, `ReviewEditor`, `OnboardingView`, `SettingsPage`, `ComposePage`, `ReviewsPage`, `ArchivePage`), 신규 테스트 2파일 | `npm run typecheck` 에러 0건, `npm run test` (기존 8스위트 + 신규 2스위트 전원 통과), `python3 -m unittest discover -s tests -p "test_*.py" -v` (7건 통과) |
 | **M3** | M2 | `npx cap add ios --packagemanager SPM`, `ios/App/Config/*.xcconfig*`, `GoogleDriveAuthPlugin.swift`, `DressCircleViewController.swift`, `AppDelegate.swift`, `SceneDelegate.swift`, `Main.storyboard`, `Info.plist`, `project.pbxproj`(SPM `GoogleSignIn-iOS` + xcconfig), `1024×1024` 불투명 AppIcon & `Splash`, `.github/workflows/ios-ipa.yml` | `npx cap sync ios` 성공, `plutil -lint ios/App/App.xcodeproj/project.pbxproj` 통과, `plutil -lint ios/App/App/Info.plist` 통과, `git status`에 `Local.xcconfig`/비밀키 미포함 확인 |
-| **M4** | **M3 + 외부 콘솔** | Cloudflare Worker 재배포(`capacitor://localhost` CORS 확인), Google Cloud 동일 프로젝트 iOS OAuth 클라이언트(`com.jihoon.dresscircle`) + 프로덕션 게시, GitHub Secrets 등록(`GOOGLE_IOS_CLIENT_ID`, 선택 `VITE_EMBEDDING_WORKER_URL`), Actions `.ipa` 빌드 + Sideloadly/SideStore 설치 | ① `curl -X OPTIONS` CORS `204` 확인 ② Actions `Build iOS Unsigned IPA (Xcode 27)` 성공 ③ iPhone 실기기 E2E 체크리스트 12개 항목 전원 통과 |
+| **M4** | **M3 + 외부 콘솔** | Cloudflare Worker 재배포(`capacitor://localhost` CORS 확인), Google Cloud 동일 프로젝트 iOS OAuth 클라이언트(`com.jihoon.dresscircle`) + 프로덕션 게시, GitHub Secrets 등록(`GOOGLE_IOS_CLIENT_ID`, 선택 `VITE_EMBEDDING_WORKER_URL`), Actions `.ipa` 빌드 + Sideloadly/SideStore 설치 | ① `curl -X OPTIONS` CORS `204` 확인 ② Actions `Build iOS Unsigned IPA` 성공 ③ iPhone 실기기 E2E 체크리스트 12개 항목 전원 통과 |
 
 ---
 

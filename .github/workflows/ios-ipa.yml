@@ -1,4 +1,4 @@
-name: Build iOS Unsigned IPA (Xcode 27)
+name: Build iOS Unsigned IPA
 
 on:
   workflow_dispatch:
@@ -14,14 +14,14 @@ on:
         default: false
         type: boolean
       runner:
-        description: 'macOS 러너 선택 (xcode-27 혼잡 시 macos-26-intel 또는 macos-26으로 우회 가능)'
+        description: 'macOS 러너 선택 (기본: macos-26-intel / Xcode 26.6 안정 풀 · Xcode 27 필요 시 xcode-27 선택)'
         required: false
-        default: 'xcode-27'
+        default: 'macos-26-intel'
         type: choice
         options:
-          - xcode-27
           - macos-26-intel
           - macos-26
+          - xcode-27
           - macos-15-intel
       skip_tests:
         description: 'Vitest 단위 테스트 건너뛰기 (deploy.yml 통과 커밋 재빌드 시 시간 단축)'
@@ -38,8 +38,8 @@ concurrency:
 
 jobs:
   build-ios-ipa:
-    name: Build Unsigned iOS IPA (${{ inputs.runner || 'xcode-27' }})
-    runs-on: ${{ inputs.runner || 'xcode-27' }}
+    name: Build Unsigned iOS IPA (${{ inputs.runner || 'macos-26-intel' }})
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 40
     steps:
       - name: Checkout repository
