@@ -1,7 +1,7 @@
 # JH Dress Circle — iOS 네이티브 앱 개발 상세 작업지시서 (`SPEC_MOBILE_IOS`)
 
 > **문서 안내:** 본 문서는 [MOBILE_IMPLEMENTATION_PLAN.md](./MOBILE_IMPLEMENTATION_PLAN.md)의 실행 명세서이며, **AI 코딩 에이전트가 이 문서 단독으로 M1~M3을 오차 없이 구현·검증**할 수 있도록 파일별 정확한 경로, 심볼명, 전체 코드, 기존 파일 수정 지점, 함정(Pitfalls) 및 검증 명령을 정의합니다.
-> - **상태 (2026-12-29):** **Phase 1~4 (M1~M3 구현 전체) 완료 + M4 운영 설정 및 실기기 검증 + Phase 1(티켓 스캔/크롭 · Apple 단축어 `dresscircle://` URL Scheme) + Phase 2(티켓북·시야·지출 · AI Q&A · 연간 리캡 · 날짜 미확정 도우미) 완료** (`npm run typecheck` 0오류 · Vitest 13스위트 127건 + Worker 7건 + Python 10건 = 144건 통과 · 웹 PWA + Capacitor + Worker 듀얼 빌드 통과)
+> - **상태 (2026-12-30):** **Phase 1~4 (M1~M3 구현 전체) 완료 + M4 운영 설정 및 실기기 검증 + Phase 1(티켓 스캔/크롭 · Apple 단축어 `dresscircle://` URL Scheme) + Phase 2(티켓북·시야·지출 · AI Q&A · 연간 리캡 · 날짜 미확정 도우미) + 상세 시트 티켓 후배치·접이식 UX 반영 완료** (`npm run typecheck` 0오류 · Vitest 13스위트 128건 + Worker 7건 + Python 10건 = 145건 통과 · 웹 PWA + Capacitor + Worker 듀얼 빌드 통과)
 > - **연관 문서:** [MOBILE_IMPLEMENTATION_PLAN.md](./MOBILE_IMPLEMENTATION_PLAN.md) · [SPEC_1_UI_ARCH.md](./SPEC_1_UI_ARCH.md) · [SPEC_2_DATA_EXEC.md](./SPEC_2_DATA_EXEC.md)
 
 ---

@@ -461,13 +461,21 @@ describe('티켓 기록 스키마 · 병합 · 번들 체크포인트 · 검색 
     expect(screen.getByRole('button', { name: '후기 쓰기' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '복사' })).not.toBeInTheDocument();
 
-    // 3) 티켓 기록 상세 시트 열기 -> 등록된 티켓 정보 + 빈 후기 안내 CTA 확인
+    // 3) 티켓 기록 상세 시트 열기 -> 티켓 사진만 노출(상세 정보 접힘) → 옆 영역 클릭 시 기타 티켓 정보 펼침 확인
     await user.click(screen.getByRole('button', { name: '상세 보기' }));
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByText('등록된 티켓')).toBeInTheDocument();
+    expect(within(dialog).getByAltText('오이디푸스 티켓 사진 1')).toBeInTheDocument();
+    expect(within(dialog).queryByText(/S석 · 1층 B구역 4열 9번/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByText('40,000원')).not.toBeInTheDocument();
+    expect(within(dialog).getByText('티켓으로 등록된 관람 기록입니다')).toBeInTheDocument();
+
+    const ticketToggle = within(dialog).getByRole('button', { name: /등록된 티켓/ });
+    expect(ticketToggle).toHaveAttribute('aria-expanded', 'false');
+    await user.click(ticketToggle);
+    expect(ticketToggle).toHaveAttribute('aria-expanded', 'true');
     expect(within(dialog).getByText(/S석 · 1층 B구역 4열 9번/)).toBeInTheDocument();
     expect(within(dialog).getByText('40,000원')).toBeInTheDocument();
-    expect(within(dialog).getByText('티켓으로 등록된 관람 기록입니다')).toBeInTheDocument();
 
     // 4) 상세 시트에서 '후기 작성하기' 클릭 -> ComposePage 편집 진입 후 한줄평 추가 저장 시 티켓 보존 확인
     const writeButtons = within(dialog).getAllByRole('button', { name: '후기 작성하기' });
@@ -713,5 +721,88 @@ describe('티켓 기록 스키마 · 병합 · 번들 체크포인트 · 검색 
     expect(screen.getByText('2010년 공연 A')).toBeInTheDocument();
     expect(screen.getByText('2010년 공연 B')).toBeInTheDocument();
     expect(screen.queryByText('2026년 공연')).not.toBeInTheDocument();
+  });
+
+  it('상세 시트에서 티켓 섹션은 후기 본문 뒤쪽에 배치되며, 기본 접힘 상태에서 사진 클릭 시 확대·옆 영역 클릭 시 기타 티켓 정보가 펼쳐진다', async () => {
+    const user = userEvent.setup();
+    const db = createEmptyTheaterDatabase();
+    db.reviews = [
+      makeReview({
+        id: 'rev-ticket-after-body',
+        title: '조씨 고아, 복수의 씨앗',
+        watchedDate: '2025-04-12',
+        oneLiner: '가슴을 울리는 비극의 무게',
+        critique: {
+          directionAndScript: '고선웅 연출의 절제된 리듬이 인상 깊었다.',
+          acting: '하성광의 호흡이 끝까지 무대를 지탱했다.',
+          stagecraft: '여백을 살린 무대 구성이 돋보였다.',
+        },
+        hashtags: ['조씨고아', '명동예술극장'],
+        ticket: {
+          photoFileIds: ['https://example.com/ticket-main.webp'],
+          seat: '1층 A구역 2열 5번',
+          seatGrade: 'R석',
+          price: 55000,
+          discountType: '조기예매',
+          bookingChannel: '국립극단',
+          production: '국립극단',
+          cast: ['하성광', '정진각'],
+          seatNote: '1층 앞열이라 표정이 생생함',
+        },
+      }),
+    ];
+    await useTheaterStore.getState().startLocalTestMode(db);
+
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <ReviewsPage />
+      </MemoryRouter>,
+    );
+
+    await user.click(screen.getByRole('button', { name: '상세 보기' }));
+    const detailDialog = screen.getByRole('dialog');
+
+    // 1) 티켓 섹션은 후기 본문(한줄평 · 비평 · 해시태그) 뒤쪽에 배치되어야 함
+    const oneLinerEl = within(detailDialog).getByText(/가슴을 울리는 비극의 무게/);
+    const hashtagEl = within(detailDialog).getByText('#조씨고아');
+    const ticketSection = within(detailDialog).getByRole('region', { name: '등록된 티켓' });
+    expect(
+      Boolean(oneLinerEl.compareDocumentPosition(ticketSection) & Node.DOCUMENT_POSITION_FOLLOWING),
+    ).toBe(true);
+    expect(
+      Boolean(hashtagEl.compareDocumentPosition(ticketSection) & Node.DOCUMENT_POSITION_FOLLOWING),
+    ).toBe(true);
+
+    // 2) 기본 접힘 상태: 티켓 사진만 노출되고 기타 티켓 정보(좌석·결제 금액·예매처·출연·시야 메모)는 숨김
+    const ticketImg = within(ticketSection).getByAltText('조씨 고아, 복수의 씨앗 티켓 사진 1');
+    expect(ticketImg).toBeInTheDocument();
+    expect(within(ticketSection).queryByText(/R석 · 1층 A구역 2열 5번/)).not.toBeInTheDocument();
+    expect(within(ticketSection).queryByText('55,000원')).not.toBeInTheDocument();
+    expect(within(ticketSection).queryByText('1층 앞열이라 표정이 생생함')).not.toBeInTheDocument();
+
+    // 3) 티켓 사진 클릭 -> PhotoLightbox 확대 열림 (상세 정보는 계속 접힘 유지)
+    await user.click(ticketImg);
+    const closeLightboxBtn = await screen.findByRole('button', { name: '사진 닫기' });
+    expect(closeLightboxBtn).toBeInTheDocument();
+    expect(within(ticketSection).queryByText('55,000원')).not.toBeInTheDocument();
+
+    await user.click(closeLightboxBtn);
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: '사진 닫기' })).not.toBeInTheDocument();
+    });
+
+    // 4) 사진 옆 영역 클릭 -> 기타 티켓 정보 및 좌석 시야 메모 펼침 / 재클릭 시 접힘
+    const toggleBtn = within(ticketSection).getByRole('button', { name: /기타 티켓 정보 보기/ });
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
+    await user.click(toggleBtn);
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'true');
+    expect(within(ticketSection).getByText(/R석 · 1층 A구역 2열 5번/)).toBeInTheDocument();
+    expect(within(ticketSection).getByText('55,000원')).toBeInTheDocument();
+    expect(within(ticketSection).getByText('조기예매')).toBeInTheDocument();
+    expect(within(ticketSection).getByText('하성광, 정진각')).toBeInTheDocument();
+    expect(within(ticketSection).getByText('1층 앞열이라 표정이 생생함')).toBeInTheDocument();
+
+    await user.click(within(ticketSection).getByRole('button', { name: /기타 티켓 정보 접기/ }));
+    expect(within(ticketSection).queryByText('55,000원')).not.toBeInTheDocument();
   });
 });

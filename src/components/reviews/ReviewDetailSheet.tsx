@@ -2,6 +2,8 @@ import {
   ArrowLeftRight,
   CalendarClock,
   Check,
+  ChevronDown,
+  ChevronUp,
   ClipboardCopy,
   History,
   ImagePlus,
@@ -88,12 +90,17 @@ export function ReviewDetailSheet({
   const [reorderingPhotos, setReorderingPhotos] = useState(false);
   const [draftPhotoOrder, setDraftPhotoOrder] = useState<string[]>([]);
   const [savingPhotoOrder, setSavingPhotoOrder] = useState(false);
+  const [ticketDetailsOpen, setTicketDetailsOpen] = useState(false);
   const [editingSeatNote, setEditingSeatNote] = useState(false);
   const [seatNoteInput, setSeatNoteInput] = useState('');
   const [savingSeatNote, setSavingSeatNote] = useState(false);
   const copiedTimerRef = useRef<number | null>(null);
 
   const reviewPhotoIdsKey = (review?.photoFileIds ?? []).join(',');
+
+  useEffect(() => {
+    setTicketDetailsOpen(false);
+  }, [review?.id]);
 
   useEffect(() => {
     setCopied(false);
@@ -128,7 +135,20 @@ export function ReviewDetailSheet({
   const hasTicket = hasTicketData(review.ticket);
   const ticket = review.ticket;
   const ticketPhotos = ticket?.photoFileIds ?? [];
+  const visibleCollapsedTicketPhotos = ticketPhotos.slice(0, 2);
+  const extraTicketPhotos = ticketPhotos.slice(2);
   const ticketPriceLabel = formatTicketPrice(ticket?.price);
+  const hasTicketMeta = Boolean(
+    ticket &&
+      (ticket.seat ||
+        ticket.seatGrade ||
+        ticketPriceLabel ||
+        ticket.discountType ||
+        ticket.bookingChannel ||
+        ticket.production ||
+        (ticket.cast && ticket.cast.length > 0)),
+  );
+  const hasTicketExtraInfo = Boolean(hasTicketMeta || ticket?.seatNote);
 
   const recBadge = review.recommendationStatus
     ? RECOMMENDATION_BADGE[review.recommendationStatus]
@@ -335,235 +355,8 @@ export function ReviewDetailSheet({
             </div>
           )}
 
-          {/* 선택 이유 */}
-          {review.selectionReason && (
-            <div className="rounded-xl border border-subtle bg-elevated/60 px-3.5 py-2.5 text-xs text-secondary">
-              <span className="font-bold text-primary">선택 이유: </span>
-              {review.selectionReason}
-            </div>
-          )}
-
-          {/* 전체 후기 공통: 실물 티켓 섹션 */}
-          {hasTicket && ticket ? (
-            <section className="space-y-3 rounded-2xl border border-spotlight/30 bg-spotlight/5 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="inline-flex items-center gap-1.5 text-xs font-bold text-primary">
-                  <Ticket className="h-4 w-4 text-spotlight" />
-                  등록된 티켓
-                </h3>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {onScanTicketForReview && ticketPhotos.length < 5 && (
-                    <button
-                      type="button"
-                      onClick={() => onScanTicketForReview(review)}
-                      className="inline-flex items-center gap-1 rounded-lg bg-velvet px-2.5 py-1 text-[11px] font-bold text-white transition-colors hover:bg-velvet-hover"
-                    >
-                      <ScanLine className="h-3 w-3" />
-                      스캔·크롭
-                    </button>
-                  )}
-                  {onQuickAddTicketPhotos && ticketPhotos.length < 5 && (
-                    <button
-                      type="button"
-                      disabled={uploadingTicketPhotos}
-                      onClick={() => void onQuickAddTicketPhotos(review)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-spotlight/35 bg-surface px-2.5 py-1 text-[11px] font-bold text-spotlight transition-colors hover:bg-spotlight/15 disabled:opacity-50"
-                    >
-                      {uploadingTicketPhotos ? (
-                        <Loader2 className="h-3 w-3 animate-spin" />
-                      ) : (
-                        <ImagePlus className="h-3 w-3" />
-                      )}
-                      {uploadingTicketPhotos ? '업로드 중...' : '티켓 사진 추가'}
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {ticketPhotos.length > 0 && (
-                <div className="flex flex-wrap items-center gap-2">
-                  {ticketPhotos.map((fid, idx) => (
-                    <ReviewPhotoThumb
-                      key={fid}
-                      fileId={fid}
-                      alt={`${review.title} 티켓 사진 ${idx + 1}`}
-                      sizeClass="h-20 w-20"
-                      badge={idx === 0 ? '티켓' : undefined}
-                      badgeTone="neutral"
-                      onClick={() => setLightboxFileId(fid)}
-                    />
-                  ))}
-                </div>
-              )}
-
-              {(ticket.seat ||
-                ticket.seatGrade ||
-                ticketPriceLabel ||
-                ticket.discountType ||
-                ticket.bookingChannel ||
-                ticket.production ||
-                (ticket.cast && ticket.cast.length > 0)) && (
-                <dl className="grid gap-x-4 gap-y-1.5 text-xs sm:grid-cols-2">
-                  {(ticket.seatGrade || ticket.seat) && (
-                    <div className="flex gap-1.5">
-                      <dt className="shrink-0 font-semibold text-muted">좌석</dt>
-                      <dd className="min-w-0 font-medium text-primary">
-                        {[ticket.seatGrade, ticket.seat].filter(Boolean).join(' · ')}
-                      </dd>
-                    </div>
-                  )}
-                  {ticketPriceLabel && (
-                    <div className="flex gap-1.5">
-                      <dt className="shrink-0 font-semibold text-muted">결제 금액</dt>
-                      <dd className="min-w-0 font-medium tabular-nums text-primary">
-                        {ticketPriceLabel}
-                      </dd>
-                    </div>
-                  )}
-                  {ticket.discountType && (
-                    <div className="flex gap-1.5">
-                      <dt className="shrink-0 font-semibold text-muted">권종·할인</dt>
-                      <dd className="min-w-0 text-primary">{ticket.discountType}</dd>
-                    </div>
-                  )}
-                  {ticket.bookingChannel && (
-                    <div className="flex gap-1.5">
-                      <dt className="shrink-0 font-semibold text-muted">예매처</dt>
-                      <dd className="min-w-0 text-primary">{ticket.bookingChannel}</dd>
-                    </div>
-                  )}
-                  {ticket.production && (
-                    <div className="flex gap-1.5">
-                      <dt className="shrink-0 font-semibold text-muted">극단·제작</dt>
-                      <dd className="min-w-0 text-primary">{ticket.production}</dd>
-                    </div>
-                  )}
-                  {ticket.cast && ticket.cast.length > 0 && (
-                    <div className="flex gap-1.5 sm:col-span-2">
-                      <dt className="shrink-0 font-semibold text-muted">출연</dt>
-                      <dd className="min-w-0 text-primary">{ticket.cast.join(', ')}</dd>
-                    </div>
-                  )}
-                </dl>
-              )}
-
-              {/* 좌석 시야 메모 (인라인 빠른 기록 · 티켓북 도감 연동) */}
-              <div className="border-t border-spotlight/20 pt-2.5">
-                {editingSeatNote ? (
-                  <div className="space-y-2">
-                    <textarea
-                      aria-label="좌석 시야 메모 편집"
-                      rows={2}
-                      maxLength={400}
-                      value={seatNoteInput}
-                      onChange={(e) => setSeatNoteInput(e.target.value)}
-                      placeholder="예: 1층 B구역 5열 단차 우수, 무대 중앙 직관"
-                      className="w-full rounded-xl border border-subtle bg-surface px-3 py-2 text-base text-primary placeholder:text-muted focus:border-velvet focus:outline-none sm:text-xs"
-                    />
-                    <div className="flex justify-end gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingSeatNote(false);
-                          setSeatNoteInput(ticket.seatNote ?? '');
-                        }}
-                        className="rounded-lg border border-subtle bg-surface px-2.5 py-1 text-[11px] font-semibold text-secondary"
-                      >
-                        취소
-                      </button>
-                      <button
-                        type="button"
-                        disabled={savingSeatNote}
-                        onClick={async () => {
-                          if (savingSeatNote) return;
-                          setSavingSeatNote(true);
-                          try {
-                            await updateReviewSeatNote(review.id, seatNoteInput);
-                            setEditingSeatNote(false);
-                            showToast('좌석 시야 메모를 저장했습니다.', 'ok');
-                          } catch (err) {
-                            showToast(
-                              err instanceof Error
-                                ? err.message
-                                : '시야 메모 저장 중 오류가 발생했습니다.',
-                              'danger',
-                            );
-                          } finally {
-                            setSavingSeatNote(false);
-                          }
-                        }}
-                        className="rounded-lg bg-velvet px-3 py-1 text-[11px] font-bold text-white hover:bg-velvet-hover disabled:opacity-50"
-                      >
-                        {savingSeatNote ? '저장 중...' : '시야 메모 저장'}
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex flex-wrap items-start justify-between gap-2 text-xs">
-                    <div className="min-w-0 flex-1">
-                      <span className="font-semibold text-muted">좌석 시야 메모</span>
-                      {ticket.seatNote ? (
-                        <p className="mt-0.5 whitespace-pre-line text-primary">{ticket.seatNote}</p>
-                      ) : (
-                        <p className="mt-0.5 text-[11px] text-muted">
-                          아직 기록된 시야 메모가 없습니다.
-                        </p>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSeatNoteInput(ticket.seatNote ?? '');
-                        setEditingSeatNote(true);
-                      }}
-                      className="shrink-0 rounded-lg border border-subtle bg-surface px-2.5 py-1 text-[11px] font-bold text-secondary hover:border-spotlight/40 hover:text-primary"
-                    >
-                      {ticket.seatNote ? '시야 수정' : '시야 메모 남기기'}
-                    </button>
-                  </div>
-                )}
-              </div>
-            </section>
-          ) : (
-            (onQuickAddTicketPhotos || onScanTicketForReview) && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-subtle bg-elevated/40 px-3.5 py-2.5">
-                <div className="flex items-center gap-2 text-xs text-secondary">
-                  <Ticket className="h-4 w-4 shrink-0 text-muted" />
-                  <span>등록된 실물 티켓이 없습니다</span>
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {onScanTicketForReview && (
-                    <button
-                      type="button"
-                      onClick={() => onScanTicketForReview(review)}
-                      className="inline-flex items-center gap-1 rounded-xl bg-velvet px-3 py-1.5 text-[11px] font-bold text-white transition-colors hover:bg-velvet-hover"
-                    >
-                      <ScanLine className="h-3.5 w-3.5" />
-                      스캔해서 연결
-                    </button>
-                  )}
-                  {onQuickAddTicketPhotos && (
-                    <button
-                      type="button"
-                      disabled={uploadingTicketPhotos}
-                      onClick={() => void onQuickAddTicketPhotos(review)}
-                      className="inline-flex items-center gap-1 rounded-xl border border-subtle bg-surface px-3 py-1.5 text-[11px] font-bold text-primary transition-colors hover:border-spotlight/50 hover:text-spotlight disabled:opacity-50"
-                    >
-                      {uploadingTicketPhotos ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <ImagePlus className="h-3.5 w-3.5" />
-                      )}
-                      {uploadingTicketPhotos ? '업로드 중...' : '티켓 사진 등록'}
-                    </button>
-                  )}
-                </div>
-              </div>
-            )
-          )}
-
-          {/* 일반 관극 사진 갤러리 또는 사진 업로드 유도 */}
-          {reviewPhotos.length > 0 ? (
+          {/* 일반 관극 사진 갤러리 (첨부 사진이 있을 때만 후기 상단에 노출) */}
+          {reviewPhotos.length > 0 && (
             <div className="space-y-2.5">
               {reviewPhotos.length >= 2 && onReorderPhotos && (
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -650,55 +443,14 @@ export function ReviewDetailSheet({
                 </div>
               )}
             </div>
-          ) : ticketPhotos.length === 0 ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-status-warn/50 bg-status-warn/5 px-4 py-3.5">
-              <div className="flex items-start gap-2.5">
-                <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-status-warn/15 text-status-warn">
-                  <ImagePlus className="h-4 w-4" />
-                </div>
-                <div className="space-y-0.5">
-                  <p className="text-xs font-bold text-primary">
-                    아직 등록된 관극 사진이 없습니다
-                  </p>
-                  <p className="text-[11px] text-secondary">
-                    티켓·커튼콜·극장 외관 사진을 올려 기록을 완성해 보세요. (1024px WebP 자동 압축)
-                  </p>
-                </div>
-              </div>
-              {onQuickAddPhotos && (
-                <button
-                  type="button"
-                  disabled={uploadingPhotos}
-                  onClick={() => void onQuickAddPhotos(review)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-velvet px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-velvet-hover disabled:opacity-50"
-                >
-                  {uploadingPhotos ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <ImagePlus className="h-3.5 w-3.5" />
-                  )}
-                  {uploadingPhotos ? '업로드 중...' : '사진 바로 올리기'}
-                </button>
-              )}
+          )}
+
+          {/* 선택 이유 */}
+          {review.selectionReason && (
+            <div className="rounded-xl border border-subtle bg-elevated/60 px-3.5 py-2.5 text-xs text-secondary">
+              <span className="font-bold text-primary">선택 이유: </span>
+              {review.selectionReason}
             </div>
-          ) : (
-            onQuickAddPhotos && (
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  disabled={uploadingPhotos}
-                  onClick={() => void onQuickAddPhotos(review)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-subtle bg-elevated/60 px-3 py-1.5 text-[11px] font-semibold text-secondary transition-colors hover:border-velvet/40 hover:text-velvet disabled:opacity-50"
-                >
-                  {uploadingPhotos ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <ImagePlus className="h-3.5 w-3.5" />
-                  )}
-                  {uploadingPhotos ? '업로드 중...' : '커튼콜·극장 사진 추가'}
-                </button>
-              </div>
-            )
           )}
 
           {/* 후기 본문 없는 티켓 기록 안내 박스 */}
@@ -848,6 +600,347 @@ export function ReviewDetailSheet({
               )}
             </section>
           )}
+
+          {/* 전체 후기 공통: 실물 티켓 섹션 (후기 뒤쪽 배치 · 기본은 사진만 노출, 옆 영역 클릭 시 기타 티켓 정보 펼침) */}
+          {hasTicket && ticket ? (
+            <section
+              aria-label="등록된 티켓"
+              className="rounded-2xl border border-spotlight/30 bg-spotlight/5 p-3"
+            >
+              <div className="flex items-stretch gap-3">
+                {ticketPhotos.length > 0 ? (
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {visibleCollapsedTicketPhotos.map((fid, idx) => (
+                      <ReviewPhotoThumb
+                        key={fid}
+                        fileId={fid}
+                        alt={`${review.title} 티켓 사진 ${idx + 1}`}
+                        sizeClass={ticketPhotos.length === 1 ? 'h-20 w-20' : 'h-[72px] w-[72px]'}
+                        badge={
+                          idx === 0
+                            ? '티켓'
+                            : idx === 1 && extraTicketPhotos.length > 0
+                              ? `+${extraTicketPhotos.length}`
+                              : undefined
+                        }
+                        badgeTone="neutral"
+                        onClick={() => setLightboxFileId(fid)}
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <div className="flex h-16 w-16 shrink-0 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-spotlight/40 bg-surface/80 text-spotlight">
+                    <Ticket className="h-5 w-5" />
+                    <span className="text-[10px] font-bold">티켓</span>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  aria-expanded={ticketDetailsOpen}
+                  aria-controls={`ticket-details-${review.id}`}
+                  onClick={() => setTicketDetailsOpen((prev) => !prev)}
+                  className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-spotlight/10 active:bg-spotlight/15"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-primary">
+                      <Ticket className="h-3.5 w-3.5 shrink-0 text-spotlight" />
+                      <span>등록된 티켓</span>
+                      {ticketPhotos.length >= 2 && (
+                        <span className="rounded-full bg-surface/90 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-secondary">
+                          {ticketPhotos.length}장
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-secondary">
+                      {ticketDetailsOpen
+                        ? '기타 티켓 정보 접기'
+                        : hasTicketExtraInfo
+                          ? '기타 티켓 정보 보기'
+                          : '시야 메모 · 티켓 사진 관리'}
+                    </p>
+                  </div>
+                  <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-spotlight/20 bg-surface/80 text-secondary">
+                    {ticketDetailsOpen ? (
+                      <ChevronUp className="h-4 w-4" />
+                    ) : (
+                      <ChevronDown className="h-4 w-4" />
+                    )}
+                  </span>
+                </button>
+              </div>
+
+              {ticketDetailsOpen && (
+                <div
+                  id={`ticket-details-${review.id}`}
+                  className="mt-3 space-y-3 border-t border-spotlight/20 pt-3"
+                >
+                  {extraTicketPhotos.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {extraTicketPhotos.map((fid, idx) => (
+                        <ReviewPhotoThumb
+                          key={fid}
+                          fileId={fid}
+                          alt={`${review.title} 티켓 사진 ${idx + 3}`}
+                          sizeClass="h-16 w-16"
+                          badgeTone="neutral"
+                          onClick={() => setLightboxFileId(fid)}
+                        />
+                      ))}
+                    </div>
+                  )}
+
+                  {hasTicketMeta ? (
+                    <dl className="grid gap-x-4 gap-y-1.5 text-xs sm:grid-cols-2">
+                      {(ticket.seatGrade || ticket.seat) && (
+                        <div className="flex gap-1.5">
+                          <dt className="shrink-0 font-semibold text-muted">좌석</dt>
+                          <dd className="min-w-0 font-medium text-primary">
+                            {[ticket.seatGrade, ticket.seat].filter(Boolean).join(' · ')}
+                          </dd>
+                        </div>
+                      )}
+                      {ticketPriceLabel && (
+                        <div className="flex gap-1.5">
+                          <dt className="shrink-0 font-semibold text-muted">결제 금액</dt>
+                          <dd className="min-w-0 font-medium tabular-nums text-primary">
+                            {ticketPriceLabel}
+                          </dd>
+                        </div>
+                      )}
+                      {ticket.discountType && (
+                        <div className="flex gap-1.5">
+                          <dt className="shrink-0 font-semibold text-muted">권종·할인</dt>
+                          <dd className="min-w-0 text-primary">{ticket.discountType}</dd>
+                        </div>
+                      )}
+                      {ticket.bookingChannel && (
+                        <div className="flex gap-1.5">
+                          <dt className="shrink-0 font-semibold text-muted">예매처</dt>
+                          <dd className="min-w-0 text-primary">{ticket.bookingChannel}</dd>
+                        </div>
+                      )}
+                      {ticket.production && (
+                        <div className="flex gap-1.5">
+                          <dt className="shrink-0 font-semibold text-muted">극단·제작</dt>
+                          <dd className="min-w-0 text-primary">{ticket.production}</dd>
+                        </div>
+                      )}
+                      {ticket.cast && ticket.cast.length > 0 && (
+                        <div className="flex gap-1.5 sm:col-span-2">
+                          <dt className="shrink-0 font-semibold text-muted">출연</dt>
+                          <dd className="min-w-0 text-primary">{ticket.cast.join(', ')}</dd>
+                        </div>
+                      )}
+                    </dl>
+                  ) : (
+                    <p className="text-[11px] text-muted">
+                      등록된 추가 티켓 정보(좌석·결제 금액 등)가 없습니다.
+                    </p>
+                  )}
+
+                  {/* 좌석 시야 메모 (인라인 빠른 기록 · 티켓북 도감 연동) */}
+                  <div className="border-t border-spotlight/20 pt-2.5">
+                    {editingSeatNote ? (
+                      <div className="space-y-2">
+                        <textarea
+                          aria-label="좌석 시야 메모 편집"
+                          rows={2}
+                          maxLength={400}
+                          value={seatNoteInput}
+                          onChange={(e) => setSeatNoteInput(e.target.value)}
+                          placeholder="예: 1층 B구역 5열 단차 우수, 무대 중앙 직관"
+                          className="w-full rounded-xl border border-subtle bg-surface px-3 py-2 text-base text-primary placeholder:text-muted focus:border-velvet focus:outline-none sm:text-xs"
+                        />
+                        <div className="flex justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingSeatNote(false);
+                              setSeatNoteInput(ticket.seatNote ?? '');
+                            }}
+                            className="rounded-lg border border-subtle bg-surface px-2.5 py-1 text-[11px] font-semibold text-secondary"
+                          >
+                            취소
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingSeatNote}
+                            onClick={async () => {
+                              if (savingSeatNote) return;
+                              setSavingSeatNote(true);
+                              try {
+                                await updateReviewSeatNote(review.id, seatNoteInput);
+                                setEditingSeatNote(false);
+                                showToast('좌석 시야 메모를 저장했습니다.', 'ok');
+                              } catch (err) {
+                                showToast(
+                                  err instanceof Error
+                                    ? err.message
+                                    : '시야 메모 저장 중 오류가 발생했습니다.',
+                                  'danger',
+                                );
+                              } finally {
+                                setSavingSeatNote(false);
+                              }
+                            }}
+                            className="rounded-lg bg-velvet px-3 py-1 text-[11px] font-bold text-white hover:bg-velvet-hover disabled:opacity-50"
+                          >
+                            {savingSeatNote ? '저장 중...' : '시야 메모 저장'}
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-start justify-between gap-2 text-xs">
+                        <div className="min-w-0 flex-1">
+                          <span className="font-semibold text-muted">좌석 시야 메모</span>
+                          {ticket.seatNote ? (
+                            <p className="mt-0.5 whitespace-pre-line text-primary">
+                              {ticket.seatNote}
+                            </p>
+                          ) : (
+                            <p className="mt-0.5 text-[11px] text-muted">
+                              아직 기록된 시야 메모가 없습니다.
+                            </p>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSeatNoteInput(ticket.seatNote ?? '');
+                            setEditingSeatNote(true);
+                          }}
+                          className="shrink-0 rounded-lg border border-subtle bg-surface px-2.5 py-1 text-[11px] font-bold text-secondary hover:border-spotlight/40 hover:text-primary"
+                        >
+                          {ticket.seatNote ? '시야 수정' : '시야 메모 남기기'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {(onScanTicketForReview || onQuickAddTicketPhotos) &&
+                    ticketPhotos.length < 5 && (
+                      <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-spotlight/20 pt-2.5">
+                        {onScanTicketForReview && (
+                          <button
+                            type="button"
+                            onClick={() => onScanTicketForReview(review)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-velvet px-2.5 py-1 text-[11px] font-bold text-white transition-colors hover:bg-velvet-hover"
+                          >
+                            <ScanLine className="h-3 w-3" />
+                            스캔·크롭
+                          </button>
+                        )}
+                        {onQuickAddTicketPhotos && (
+                          <button
+                            type="button"
+                            disabled={uploadingTicketPhotos}
+                            onClick={() => void onQuickAddTicketPhotos(review)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-spotlight/35 bg-surface px-2.5 py-1 text-[11px] font-bold text-spotlight transition-colors hover:bg-spotlight/15 disabled:opacity-50"
+                          >
+                            {uploadingTicketPhotos ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <ImagePlus className="h-3 w-3" />
+                            )}
+                            {uploadingTicketPhotos ? '업로드 중...' : '티켓 사진 추가'}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                </div>
+              )}
+            </section>
+          ) : (
+            (onQuickAddTicketPhotos || onScanTicketForReview) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-subtle bg-elevated/40 px-3.5 py-2.5">
+                <div className="flex items-center gap-2 text-xs text-secondary">
+                  <Ticket className="h-4 w-4 shrink-0 text-muted" />
+                  <span>등록된 실물 티켓이 없습니다</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {onScanTicketForReview && (
+                    <button
+                      type="button"
+                      onClick={() => onScanTicketForReview(review)}
+                      className="inline-flex items-center gap-1 rounded-xl bg-velvet px-3 py-1.5 text-[11px] font-bold text-white transition-colors hover:bg-velvet-hover"
+                    >
+                      <ScanLine className="h-3.5 w-3.5" />
+                      스캔해서 연결
+                    </button>
+                  )}
+                  {onQuickAddTicketPhotos && (
+                    <button
+                      type="button"
+                      disabled={uploadingTicketPhotos}
+                      onClick={() => void onQuickAddTicketPhotos(review)}
+                      className="inline-flex items-center gap-1 rounded-xl border border-subtle bg-surface px-3 py-1.5 text-[11px] font-bold text-primary transition-colors hover:border-spotlight/50 hover:text-spotlight disabled:opacity-50"
+                    >
+                      {uploadingTicketPhotos ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <ImagePlus className="h-3.5 w-3.5" />
+                      )}
+                      {uploadingTicketPhotos ? '업로드 중...' : '티켓 사진 등록'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            )
+          )}
+
+          {/* 일반 관극 사진이 없을 때의 업로드 유도 (후기·티켓 뒤쪽 배치) */}
+          {reviewPhotos.length === 0 &&
+            (ticketPhotos.length === 0 ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-status-warn/50 bg-status-warn/5 px-4 py-3.5">
+                <div className="flex items-start gap-2.5">
+                  <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-status-warn/15 text-status-warn">
+                    <ImagePlus className="h-4 w-4" />
+                  </div>
+                  <div className="space-y-0.5">
+                    <p className="text-xs font-bold text-primary">
+                      아직 등록된 관극 사진이 없습니다
+                    </p>
+                    <p className="text-[11px] text-secondary">
+                      티켓·커튼콜·극장 외관 사진을 올려 기록을 완성해 보세요. (1024px WebP 자동 압축)
+                    </p>
+                  </div>
+                </div>
+                {onQuickAddPhotos && (
+                  <button
+                    type="button"
+                    disabled={uploadingPhotos}
+                    onClick={() => void onQuickAddPhotos(review)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-velvet px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-velvet-hover disabled:opacity-50"
+                  >
+                    {uploadingPhotos ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <ImagePlus className="h-3.5 w-3.5" />
+                    )}
+                    {uploadingPhotos ? '업로드 중...' : '사진 바로 올리기'}
+                  </button>
+                )}
+              </div>
+            ) : (
+              onQuickAddPhotos && (
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    disabled={uploadingPhotos}
+                    onClick={() => void onQuickAddPhotos(review)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-subtle bg-elevated/60 px-3 py-1.5 text-[11px] font-semibold text-secondary transition-colors hover:border-velvet/40 hover:text-velvet disabled:opacity-50"
+                  >
+                    {uploadingPhotos ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <ImagePlus className="h-3.5 w-3.5" />
+                    )}
+                    {uploadingPhotos ? '업로드 중...' : '커튼콜·극장 사진 추가'}
+                  </button>
+                </div>
+              )
+            ))}
 
           {/* 결이 비슷한 과거 관극 후기 Top 3 (본문이 있는 후기일 때만 의미 있는 결 추천 표시) */}
           {isReview && (
