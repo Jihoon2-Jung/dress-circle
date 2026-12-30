@@ -1761,7 +1761,7 @@ jobs:
 
       - name: Run unit tests (Vitest)
         if: ${{ !inputs.skip_tests }}
-        run: npm run test
+        run: npm run test -- --maxWorkers=2
 
       - name: Build Capacitor web bundle & sync iOS
         env:
