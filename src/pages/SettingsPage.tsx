@@ -991,8 +991,8 @@ export function SettingsPage() {
           <p>
             • Gemini AI 키 등록이나 접속 키 재설정은{' '}
             <strong>
-              Cloudflare 대시보드 → Build → Compute &amp; AI → Workers &amp; Pages → 해당 Worker →
-              Settings → Variables and Secrets → Add (Type: Secret)
+              Cloudflare 대시보드 → Build → Compute → Workers &amp; Pages → 해당 Worker (Production)
+              → Settings → Runtime variables and secrets → + Add variable (Type: Secret)
             </strong>
             에서{' '}
             <code className="rounded bg-surface px-1 py-0.5 font-mono text-[10px] text-primary">
@@ -1002,7 +1002,11 @@ export function SettingsPage() {
             <code className="rounded bg-surface px-1 py-0.5 font-mono text-[10px] text-primary">
               APP_CLIENT_KEY
             </code>
-            를 추가한 뒤 <strong>Deploy</strong>를 눌러 반영하세요.
+            를 저장하세요.{' '}
+            <span className="text-muted">
+              (별도 Deploy 버튼 없이 즉시 반영되며, 목록에 Value encrypted로 표시되면 정상 적용된
+              상태입니다.)
+            </span>
           </p>
         </div>
 

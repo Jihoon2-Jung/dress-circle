@@ -52,7 +52,7 @@
 ALLOWED_ORIGINS = "https://your-username.github.io,http://localhost:*,http://127.0.0.1:*,capacitor://localhost,https://localhost"
 ```
 
-* **중요:** 실제 운영 중인 Worker는 Cloudflare Dashboard(`Settings → Variables and Secrets → ALLOWED_ORIGINS`)에 배포 시점 값이 저장되어 있을 수 있으므로, M4에서 반드시 Dashboard 변수까지 함께 업데이트하고 `npx wrangler deploy`로 재배포해야 합니다.
+* **중요:** 실제 운영 중인 Worker는 Cloudflare Dashboard(`Build → Compute → Workers & Pages → Settings → Runtime variables and secrets → ALLOWED_ORIGINS`)에 배포 시점 값이 저장되어 있을 수 있으므로, M4에서 반드시 Dashboard 변수까지 함께 업데이트하고 `npx wrangler deploy`로 재배포해야 합니다.
 
 ### 1.2 Capacitor 8 npm 패키지 설치
 
@@ -1987,7 +1987,7 @@ jobs:
 
 ### 8.1 Cloudflare Worker 재배포 & CORS 확인
 
-1. Cloudflare Dashboard → **Workers & Pages → `jh-dress-circle-embed` → Settings → Variables and Secrets** 에서 `ALLOWED_ORIGINS`에 `,capacitor://localhost,https://localhost` 추가 (또는 `workers/embedding-proxy/`에서 `npx wrangler deploy`).
+1. Cloudflare Dashboard → **Build → Compute → Workers & Pages → `jh-dress-circle-embed` (Production) → Settings → Runtime variables and secrets** 에서 `ALLOWED_ORIGINS`에 `,capacitor://localhost,https://localhost` 추가 (저장 시 즉시 반영 · 또는 `workers/embedding-proxy/`에서 `npx wrangler deploy`).
 2. 터미널에서 `capacitor://localhost` preflight 응답 검증:
    ```bash
    curl -i -X OPTIONS "https://<YOUR_WORKER_SUBDOMAIN>.workers.dev/embed" \
