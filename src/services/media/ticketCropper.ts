@@ -194,115 +194,750 @@ export function estimateTicketOutputSize(
   return { width, height };
 }
 
+function medianNumber(values: number[]): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) * 0.5;
+}
+
+function percentileNumber(values: number[], p: number): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const idx = Math.max(0, Math.min(sorted.length - 1, Math.floor((sorted.length - 1) * p)));
+  return sorted[idx];
+}
+
+function computeOtsuThreshold(
+  hist: Uint32Array,
+  total: number,
+): { threshold: number; meanBg: number; meanFg: number; totalVar: number } {
+  if (total <= 0) {
+    return { threshold: 32, meanBg: 0, meanFg: 0, totalVar: 0 };
+  }
+  let sumAll = 0;
+  for (let i = 0; i < 256; i += 1) {
+    sumAll += i * hist[i];
+  }
+  const meanAll = sumAll / total;
+  let totalVar = 0;
+  for (let i = 0; i < 256; i += 1) {
+    const d = i - meanAll;
+    totalVar += hist[i] * d * d;
+  }
+  totalVar /= total;
+
+  let wBg = 0;
+  let sumBg = 0;
+  let bestVar = -1;
+  let bestT = 32;
+  let bestMeanBg = meanAll;
+  let bestMeanFg = meanAll;
+
+  for (let t = 0; t < 255; t += 1) {
+    wBg += hist[t];
+    if (wBg === 0) continue;
+    const wFg = total - wBg;
+    if (wFg === 0) break;
+    sumBg += t * hist[t];
+    const mBg = sumBg / wBg;
+    const mFg = (sumAll - sumBg) / wFg;
+    const diff = mBg - mFg;
+    const betweenVar = wBg * wFg * diff * diff;
+    if (betweenVar > bestVar) {
+      bestVar = betweenVar;
+      bestT = t + 1;
+      bestMeanBg = mBg;
+      bestMeanFg = mFg;
+    }
+  }
+
+  return { threshold: bestT, meanBg: bestMeanBg, meanFg: bestMeanFg, totalVar };
+}
+
+function morphPass3x3(src: Uint8Array, width: number, height: number, mode: 'erode' | 'dilate'): Uint8Array {
+  const dst = new Uint8Array(width * height);
+  const want = mode === 'erode' ? 1 : 0;
+  for (let y = 0; y < height; y += 1) {
+    const y0 = y > 0 ? y - 1 : 0;
+    const y2 = y + 1 < height ? y + 1 : height - 1;
+    const rowOff = y * width;
+    for (let x = 0; x < width; x += 1) {
+      const x0 = x > 0 ? x - 1 : 0;
+      const x2 = x + 1 < width ? x + 1 : width - 1;
+      const allMatch =
+        src[y0 * width + x0] === want &&
+        src[y0 * width + x] === want &&
+        src[y0 * width + x2] === want &&
+        src[rowOff + x0] === want &&
+        src[rowOff + x] === want &&
+        src[rowOff + x2] === want &&
+        src[y2 * width + x0] === want &&
+        src[y2 * width + x] === want &&
+        src[y2 * width + x2] === want;
+      dst[rowOff + x] = mode === 'erode' ? (allMatch ? 1 : 0) : allMatch ? 0 : 1;
+    }
+  }
+  return dst;
+}
+
+function fillInteriorHoles(mask: Uint8Array, width: number, height: number): void {
+  const total = width * height;
+  const visited = new Uint8Array(total);
+  const queue = new Int32Array(total);
+  let head = 0;
+  let tail = 0;
+
+  const enqueue = (idx: number) => {
+    if (mask[idx] === 0 && visited[idx] === 0) {
+      visited[idx] = 1;
+      queue[tail] = idx;
+      tail += 1;
+    }
+  };
+
+  for (let x = 0; x < width; x += 1) {
+    enqueue(x);
+    enqueue((height - 1) * width + x);
+  }
+  for (let y = 1; y < height - 1; y += 1) {
+    enqueue(y * width);
+    enqueue(y * width + (width - 1));
+  }
+
+  while (head < tail) {
+    const idx = queue[head];
+    head += 1;
+    const x = idx % width;
+    const y = (idx - x) / width;
+    if (x > 0) enqueue(idx - 1);
+    if (x + 1 < width) enqueue(idx + 1);
+    if (y > 0) enqueue(idx - width);
+    if (y + 1 < height) enqueue(idx + width);
+  }
+
+  for (let i = 0; i < total; i += 1) {
+    if (mask[i] === 0 && visited[i] === 0) {
+      mask[i] = 1;
+    }
+  }
+}
+
+function polygonArea(pts: Point2D[]): number {
+  if (pts.length < 3) return 0;
+  let area2 = 0;
+  for (let i = 0; i < pts.length; i += 1) {
+    const p1 = pts[i];
+    const p2 = pts[(i + 1) % pts.length];
+    area2 += p1.x * p2.y - p2.x * p1.y;
+  }
+  return Math.abs(area2) * 0.5;
+}
+
+function computeConvexHull(points: Point2D[]): Point2D[] {
+  if (points.length <= 3) return points;
+  const sorted = [...points].sort((a, b) => (a.x !== b.x ? a.x - b.x : a.y - b.y));
+  const cross = (o: Point2D, a: Point2D, b: Point2D) =>
+    (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+
+  const lower: Point2D[] = [];
+  for (const p of sorted) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) {
+      lower.pop();
+    }
+    lower.push(p);
+  }
+
+  const upper: Point2D[] = [];
+  for (let i = sorted.length - 1; i >= 0; i -= 1) {
+    const p = sorted[i];
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) {
+      upper.pop();
+    }
+    upper.push(p);
+  }
+
+  lower.pop();
+  upper.pop();
+  return [...lower, ...upper];
+}
+
+function orderQuadClockwiseFromTopLeft(pts: [Point2D, Point2D, Point2D, Point2D]): QuadPoints {
+  const cx = (pts[0].x + pts[1].x + pts[2].x + pts[3].x) * 0.25;
+  const cy = (pts[0].y + pts[1].y + pts[2].y + pts[3].y) * 0.25;
+
+  // 스크린 좌표계(y 아래 방향)에서 atan2 오름차순이 시계 방향
+  const sorted = [...pts].sort(
+    (a, b) => Math.atan2(a.y - cy, a.x - cx) - Math.atan2(b.y - cy, b.x - cx),
+  );
+
+  // 좌상단(x + y 최소)을 0번 꼭짓점으로 회전 정렬
+  let tlIdx = 0;
+  let bestSum = Infinity;
+  for (let i = 0; i < 4; i += 1) {
+    const s = sorted[i].x + sorted[i].y;
+    if (s < bestSum) {
+      bestSum = s;
+      tlIdx = i;
+    }
+  }
+
+  const ordered: QuadPoints = [
+    sorted[tlIdx],
+    sorted[(tlIdx + 1) % 4],
+    sorted[(tlIdx + 2) % 4],
+    sorted[(tlIdx + 3) % 4],
+  ];
+
+  // 시계 방향(signed area > 0 in y-down coords) 보장
+  let signed2 = 0;
+  for (let i = 0; i < 4; i += 1) {
+    const p1 = ordered[i];
+    const p2 = ordered[(i + 1) % 4];
+    signed2 += p1.x * p2.y - p2.x * p1.y;
+  }
+  if (signed2 < 0) {
+    return [ordered[0], ordered[3], ordered[2], ordered[1]];
+  }
+  return ordered;
+}
+
+function computeMinimumAreaOBB(hull: Point2D[]): { corners: QuadPoints; area: number } | null {
+  if (hull.length < 3) return null;
+  let bestArea = Infinity;
+  let bestCorners: [Point2D, Point2D, Point2D, Point2D] | null = null;
+
+  for (let i = 0; i < hull.length; i += 1) {
+    const p1 = hull[i];
+    const p2 = hull[(i + 1) % hull.length];
+    const dx = p2.x - p1.x;
+    const dy = p2.y - p1.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-6) continue;
+
+    const ux = dx / len;
+    const uy = dy / len;
+    const vx = -uy;
+    const vy = ux;
+
+    let minU = Infinity;
+    let maxU = -Infinity;
+    let minV = Infinity;
+    let maxV = -Infinity;
+
+    for (let j = 0; j < hull.length; j += 1) {
+      const pt = hull[j];
+      const u = pt.x * ux + pt.y * uy;
+      const v = pt.x * vx + pt.y * vy;
+      if (u < minU) minU = u;
+      if (u > maxU) maxU = u;
+      if (v < minV) minV = v;
+      if (v > maxV) maxV = v;
+    }
+
+    const area = (maxU - minU) * (maxV - minV);
+    if (area > 0 && area < bestArea) {
+      bestArea = area;
+      bestCorners = [
+        { x: minU * ux + minV * vx, y: minU * uy + minV * vy },
+        { x: maxU * ux + minV * vx, y: maxU * uy + minV * vy },
+        { x: maxU * ux + maxV * vx, y: maxU * uy + maxV * vy },
+        { x: minU * ux + maxV * vx, y: minU * uy + maxV * vy },
+      ];
+    }
+  }
+
+  if (!bestCorners) return null;
+  return {
+    corners: orderQuadClockwiseFromTopLeft(bestCorners),
+    area: bestArea,
+  };
+}
+
+interface Line2D {
+  a: number;
+  b: number;
+  c: number; // a*x + b*y + c = 0, a^2 + b^2 = 1
+}
+
+function intersectLines(l1: Line2D, l2: Line2D): Point2D | null {
+  const det = l1.a * l2.b - l2.a * l1.b;
+  if (Math.abs(det) < 1e-6) return null;
+  return {
+    x: (l1.b * l2.c - l2.b * l1.c) / det,
+    y: (l2.a * l1.c - l1.a * l2.c) / det,
+  };
+}
+
+function fitConvexHullEnclosingQuad(
+  hull: Point2D[],
+  width: number,
+  height: number,
+): { corners: QuadPoints; area: number } | null {
+  const m = hull.length;
+  if (m < 4) return null;
+
+  // 1. 볼록껍질에서 면적이 최대인 내접 사각형(4꼭짓점)을 O(m^2) 투포인터로 탐색
+  const triArea2 = (a: Point2D, b: Point2D, c: Point2D) =>
+    Math.abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
+
+  let bestArea2 = -1;
+  let bestIdx: [number, number, number, number] = [0, 1, 2, 3];
+
+  for (let i = 0; i < m; i += 1) {
+    let j = i + 1;
+    let l = i + 3;
+    const pi = hull[i];
+    for (let k = i + 2; k <= i + m - 2; k += 1) {
+      const pk = hull[k % m];
+      if (j <= i) j = i + 1;
+      while (j + 1 < k && triArea2(pi, hull[(j + 1) % m], pk) >= triArea2(pi, hull[j % m], pk)) {
+        j += 1;
+      }
+      if (l <= k) l = k + 1;
+      while (
+        l + 1 < i + m &&
+        triArea2(pk, hull[(l + 1) % m], pi) >= triArea2(pk, hull[l % m], pi)
+      ) {
+        l += 1;
+      }
+      const area2 = triArea2(pi, hull[j % m], pk) + triArea2(pk, hull[l % m], pi);
+      if (area2 > bestArea2) {
+        bestArea2 = area2;
+        bestIdx = [i, j % m, k % m, l % m];
+      }
+    }
+  }
+
+  if (bestArea2 <= 0) return null;
+
+  const inscribed = orderQuadClockwiseFromTopLeft([
+    hull[bestIdx[0]],
+    hull[bestIdx[1]],
+    hull[bestIdx[2]],
+    hull[bestIdx[3]],
+  ]);
+  if (!isConvexQuad(inscribed)) return null;
+
+  // 2. 내접 4변을 각 외곽 법선 방향으로 볼록껍질 최외곽 접선까지 밀어내 모서리 잘림(라운드/다매 단차) 방지
+  const lines: Line2D[] = [];
+  for (let e = 0; e < 4; e += 1) {
+    const p1 = inscribed[e];
+    const p2 = inscribed[(e + 1) % 4];
+    const dx = p2.x - p1.x;
+    const dy = p2.y - p1.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-6) return null;
+    // y-down 시계 방향 다각형의 외향 단위 법선 = (dy/len, -dx/len)
+    const nx = dy / len;
+    const ny = -dx / len;
+    let maxDot = -Infinity;
+    for (let hIdx = 0; hIdx < m; hIdx += 1) {
+      const d = nx * hull[hIdx].x + ny * hull[hIdx].y;
+      if (d > maxDot) maxDot = d;
+    }
+    lines.push({ a: nx, b: ny, c: -maxDot });
+  }
+
+  const cTL = intersectLines(lines[0], lines[3]);
+  const cTR = intersectLines(lines[0], lines[1]);
+  const cBR = intersectLines(lines[2], lines[1]);
+  const cBL = intersectLines(lines[2], lines[3]);
+  if (!cTL || !cTR || !cBR || !cBL) return null;
+
+  const padX = width * 0.06;
+  const padY = height * 0.06;
+  for (const c of [cTL, cTR, cBR, cBL]) {
+    if (
+      !Number.isFinite(c.x) ||
+      !Number.isFinite(c.y) ||
+      c.x < -padX ||
+      c.x > width - 1 + padX ||
+      c.y < -padY ||
+      c.y > height - 1 + padY
+    ) {
+      return null;
+    }
+  }
+
+  const clamped: [Point2D, Point2D, Point2D, Point2D] = [
+    { x: Math.max(0, Math.min(width - 1, cTL.x)), y: Math.max(0, Math.min(height - 1, cTL.y)) },
+    { x: Math.max(0, Math.min(width - 1, cTR.x)), y: Math.max(0, Math.min(height - 1, cTR.y)) },
+    { x: Math.max(0, Math.min(width - 1, cBR.x)), y: Math.max(0, Math.min(height - 1, cBR.y)) },
+    { x: Math.max(0, Math.min(width - 1, cBL.x)), y: Math.max(0, Math.min(height - 1, cBL.y)) },
+  ];
+  const ordered = orderQuadClockwiseFromTopLeft(clamped);
+  if (!isConvexQuad(ordered)) return null;
+
+  return { corners: ordered, area: polygonArea(ordered) };
+}
+
 /**
- * 축소된 이미지 픽셀에서 외곽 대비(Sobel gradient)가 집중된 직사각형 경계를 추정해
- * 초기 티켓 4꼭짓점을 제안한다. 배경이 복잡하거나 신뢰도가 낮으면 안전한 기본 여백 사각형을 반환한다.
+ * 축소된 이미지 픽셀에서 외곽 배경 색·밝기 분포를 모델링해 티켓 전경(1장 또는 인접 2장)을 분리한 뒤,
+ * 모폴로지 정리 + 내부 홀 채우기 + 볼록껍질 최대내접·외접 사각형(및 최소면적 OBB 비교)으로
+ * 기울어진 실물 티켓의 4꼭짓점을 정밀 추정한다.
+ * 배경 대비가 없거나 신뢰도가 낮으면 안전한 기본 여백 사각형(DEFAULT_TICKET_QUAD)을 반환한다.
  */
 export function detectInitialTicketQuad(
   pixels: Uint8ClampedArray,
   width: number,
   height: number,
 ): QuadPoints {
+  const fallback = (): QuadPoints => DEFAULT_TICKET_QUAD.map((p) => ({ ...p })) as QuadPoints;
   if (width < 24 || height < 24 || pixels.length < width * height * 4) {
-    return DEFAULT_TICKET_QUAD.map((p) => ({ ...p })) as QuadPoints;
+    return fallback();
   }
 
-  // 1. 그레이스케일 변환 + 테두리 평균 밝기 샘플링
-  const gray = new Float32Array(width * height);
-  let borderSum = 0;
-  let borderCount = 0;
+  const total = width * height;
+
+  // 1. 3x3 가우시안 블러로 나무결·인쇄 미세 노이즈 완화
+  const sr = new Float32Array(total);
+  const sg = new Float32Array(total);
+  const sb = new Float32Array(total);
   for (let y = 0; y < height; y += 1) {
+    const y0 = y > 0 ? y - 1 : 0;
+    const y2 = y + 1 < height ? y + 1 : height - 1;
     for (let x = 0; x < width; x += 1) {
-      const idx = (y * width + x) * 4;
-      const lum = 0.299 * pixels[idx] + 0.587 * pixels[idx + 1] + 0.114 * pixels[idx + 2];
-      gray[y * width + x] = lum;
-      if (x < 3 || x >= width - 3 || y < 3 || y >= height - 3) {
-        borderSum += lum;
+      const x0 = x > 0 ? x - 1 : 0;
+      const x2 = x + 1 < width ? x + 1 : width - 1;
+      const i00 = (y0 * width + x0) * 4;
+      const i01 = (y0 * width + x) * 4;
+      const i02 = (y0 * width + x2) * 4;
+      const i10 = (y * width + x0) * 4;
+      const i11 = (y * width + x) * 4;
+      const i12 = (y * width + x2) * 4;
+      const i20 = (y2 * width + x0) * 4;
+      const i21 = (y2 * width + x) * 4;
+      const i22 = (y2 * width + x2) * 4;
+
+      const idx = y * width + x;
+      sr[idx] =
+        (pixels[i00] +
+          2 * pixels[i01] +
+          pixels[i02] +
+          2 * pixels[i10] +
+          4 * pixels[i11] +
+          2 * pixels[i12] +
+          pixels[i20] +
+          2 * pixels[i21] +
+          pixels[i22]) /
+        16;
+      sg[idx] =
+        (pixels[i00 + 1] +
+          2 * pixels[i01 + 1] +
+          pixels[i02 + 1] +
+          2 * pixels[i10 + 1] +
+          4 * pixels[i11 + 1] +
+          2 * pixels[i12 + 1] +
+          pixels[i20 + 1] +
+          2 * pixels[i21 + 1] +
+          pixels[i22 + 1]) /
+        16;
+      sb[idx] =
+        (pixels[i00 + 2] +
+          2 * pixels[i01 + 2] +
+          pixels[i02 + 2] +
+          2 * pixels[i10 + 2] +
+          4 * pixels[i11 + 2] +
+          2 * pixels[i12 + 2] +
+          pixels[i20 + 2] +
+          2 * pixels[i21 + 2] +
+          pixels[i22 + 2]) /
+        16;
+    }
+  }
+
+  // 2. 외곽 테두리 링에서 배경 대표 색(채널별 중앙값) 추정 — 한쪽 변에 티켓이 닿아도 강건
+  const bw = Math.max(2, Math.round(width * 0.035));
+  const bh = Math.max(2, Math.round(height * 0.035));
+  const borderR: number[] = [];
+  const borderG: number[] = [];
+  const borderB: number[] = [];
+  const borderIndices: number[] = [];
+
+  for (let y = 0; y < height; y += 1) {
+    const isTopBot = y < bh || y >= height - bh;
+    for (let x = 0; x < width; x += 1) {
+      if (isTopBot || x < bw || x >= width - bw) {
+        const idx = y * width + x;
+        borderR.push(sr[idx]);
+        borderG.push(sg[idx]);
+        borderB.push(sb[idx]);
+        borderIndices.push(idx);
+      }
+    }
+  }
+
+  const bgR = medianNumber(borderR);
+  const bgG = medianNumber(borderG);
+  const bgB = medianNumber(borderB);
+
+  // 3. 배경 색 대비 거리 맵 + 히스토그램 생성
+  const distMap = new Uint8Array(total);
+  const hist = new Uint32Array(256);
+  for (let i = 0; i < total; i += 1) {
+    const dr = sr[i] - bgR;
+    const dg = sg[i] - bgG;
+    const db = sb[i] - bgB;
+    const rgbDist = Math.sqrt(0.299 * dr * dr + 0.587 * dg * dg + 0.114 * db * db);
+    const maxCh = Math.max(Math.abs(dr), Math.abs(dg), Math.abs(db));
+    const d = Math.min(255, Math.round(rgbDist * 0.72 + maxCh * 0.38));
+    distMap[i] = d;
+    hist[d] += 1;
+  }
+
+  const borderDists = borderIndices.map((idx) => distMap[idx]);
+  const borderP75 = percentileNumber(borderDists, 0.75);
+  const otsu = computeOtsuThreshold(hist, total);
+
+  // 단색 또는 극저대비 이미지는 즉시 안전 폴백
+  if (otsu.totalVar < 25 || otsu.meanFg - otsu.meanBg < 18) {
+    return fallback();
+  }
+
+  const threshold = Math.max(20, borderP75 + 14, Math.round(otsu.threshold * 0.85));
+  if (threshold >= otsu.meanFg && otsu.threshold < otsu.meanFg) {
+    return fallback();
+  }
+
+  // 4. 이진 전경 마스크 + 모폴로지(열림→닫힘) + 내부 홀 채우기
+  let mask: Uint8Array = new Uint8Array(total);
+  for (let i = 0; i < total; i += 1) {
+    mask[i] = distMap[i] >= threshold ? 1 : 0;
+  }
+
+  if (Math.min(width, height) >= 64) {
+    mask = morphPass3x3(mask, width, height, 'erode');
+    mask = morphPass3x3(mask, width, height, 'dilate');
+  }
+  mask = morphPass3x3(mask, width, height, 'dilate');
+  mask = morphPass3x3(mask, width, height, 'erode');
+  fillInteriorHoles(mask, width, height);
+
+  // 5. 연결 성분 분석 — 가장 큰 중심 티켓 + 인접한 2번째 티켓(다매 촬영) 통합
+  const labels = new Int32Array(total);
+  const queue = new Int32Array(total);
+  interface ComponentInfo {
+    id: number;
+    area: number;
+    minX: number;
+    maxX: number;
+    minY: number;
+    maxY: number;
+    cx: number;
+    cy: number;
+    borderCount: number;
+    touchSides: number;
+  }
+  const components: ComponentInfo[] = [];
+  let nextId = 0;
+  const perimeter = 2 * width + 2 * height;
+
+  for (let i = 0; i < total; i += 1) {
+    if (mask[i] === 0 || labels[i] !== 0) continue;
+    nextId += 1;
+    let head = 0;
+    let tail = 0;
+    queue[tail] = i;
+    tail += 1;
+    labels[i] = nextId;
+
+    let area = 0;
+    let minX = width;
+    let maxX = 0;
+    let minY = height;
+    let maxY = 0;
+    let sumX = 0;
+    let sumY = 0;
+    let borderCount = 0;
+    let touchMask = 0;
+
+    while (head < tail) {
+      const cur = queue[head];
+      head += 1;
+      const x = cur % width;
+      const y = (cur - x) / width;
+
+      area += 1;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+      sumX += x;
+      sumY += y;
+
+      if (x === 0 || x === width - 1 || y === 0 || y === height - 1) {
         borderCount += 1;
+        if (y === 0) touchMask |= 1;
+        if (x === width - 1) touchMask |= 2;
+        if (y === height - 1) touchMask |= 4;
+        if (x === 0) touchMask |= 8;
+      }
+
+      if (x > 0 && mask[cur - 1] === 1 && labels[cur - 1] === 0) {
+        labels[cur - 1] = nextId;
+        queue[tail] = cur - 1;
+        tail += 1;
+      }
+      if (x + 1 < width && mask[cur + 1] === 1 && labels[cur + 1] === 0) {
+        labels[cur + 1] = nextId;
+        queue[tail] = cur + 1;
+        tail += 1;
+      }
+      if (y > 0 && mask[cur - width] === 1 && labels[cur - width] === 0) {
+        labels[cur - width] = nextId;
+        queue[tail] = cur - width;
+        tail += 1;
+      }
+      if (y + 1 < height && mask[cur + width] === 1 && labels[cur + width] === 0) {
+        labels[cur + width] = nextId;
+        queue[tail] = cur + width;
+        tail += 1;
+      }
+    }
+
+    // 잡음 조각 및 외곽 프레임 전체를 둘러싸는 조명 아티팩트 제외
+    if (area < total * 0.015) continue;
+    if (touchMask === 15 && borderCount > perimeter * 0.6) continue;
+
+    components.push({
+      id: nextId,
+      area,
+      minX,
+      maxX,
+      minY,
+      maxY,
+      cx: sumX / area,
+      cy: sumY / area,
+      borderCount,
+      touchSides:
+        (touchMask & 1 ? 1 : 0) +
+        (touchMask & 2 ? 1 : 0) +
+        (touchMask & 4 ? 1 : 0) +
+        (touchMask & 8 ? 1 : 0),
+    });
+  }
+
+  if (components.length === 0) {
+    return fallback();
+  }
+
+  // 중심 가중 면적 점수로 주 티켓 선택
+  components.sort((a, b) => {
+    const distA = Math.hypot(a.cx / width - 0.5, a.cy / height - 0.5);
+    const distB = Math.hypot(b.cx / width - 0.5, b.cy / height - 0.5);
+    const scoreA = a.area * (1.25 - 0.45 * distA);
+    const scoreB = b.area * (1.25 - 0.45 * distB);
+    return scoreB - scoreA;
+  });
+
+  const primary = components[0];
+  const selectedIds = new Set<number>([primary.id]);
+  let clusterMinX = primary.minX;
+  let clusterMaxX = primary.maxX;
+  let clusterMinY = primary.minY;
+  let clusterMaxY = primary.maxY;
+  const maxGap = Math.max(width, height) * 0.14;
+
+  // 같은 사진에 나란히 놓인 동행 티켓(2장 이상)을 자연스럽게 통합
+  let merged = true;
+  while (merged) {
+    merged = false;
+    for (const comp of components) {
+      if (selectedIds.has(comp.id)) continue;
+      if (comp.area < primary.area * 0.22 || comp.area < total * 0.025) continue;
+      const gapX = Math.max(0, Math.max(clusterMinX - comp.maxX, comp.minX - clusterMaxX));
+      const gapY = Math.max(0, Math.max(clusterMinY - comp.maxY, comp.minY - clusterMaxY));
+      if (Math.hypot(gapX, gapY) <= maxGap) {
+        selectedIds.add(comp.id);
+        clusterMinX = Math.min(clusterMinX, comp.minX);
+        clusterMaxX = Math.max(clusterMaxX, comp.maxX);
+        clusterMinY = Math.min(clusterMinY, comp.minY);
+        clusterMaxY = Math.max(clusterMaxY, comp.maxY);
+        merged = true;
       }
     }
   }
-  const borderAvg = borderCount > 0 ? borderSum / borderCount : 128;
 
-  // 2. Sobel 에지 + 배경 대비 점수 맵으로 전경 바운딩 4극점 탐색
-  let minSum = Infinity;
-  let maxSum = -Infinity;
-  let minDiff = Infinity;
-  let maxDiff = -Infinity;
-  let tl: Point2D = { x: width * 0.08, y: height * 0.08 };
-  let br: Point2D = { x: width * 0.92, y: height * 0.92 };
-  let tr: Point2D = { x: width * 0.92, y: height * 0.08 };
-  let bl: Point2D = { x: width * 0.08, y: height * 0.92 };
-
-  let strongEdgeCount = 0;
-  const marginX = Math.max(2, Math.floor(width * 0.02));
-  const marginY = Math.max(2, Math.floor(height * 0.02));
-
-  for (let y = marginY; y < height - marginY; y += 1) {
-    for (let x = marginX; x < width - marginX; x += 1) {
-      const gx =
-        -gray[(y - 1) * width + (x - 1)] +
-        gray[(y - 1) * width + (x + 1)] -
-        2 * gray[y * width + (x - 1)] +
-        2 * gray[y * width + (x + 1)] -
-        gray[(y + 1) * width + (x - 1)] +
-        gray[(y + 1) * width + (x + 1)];
-      const gy =
-        -gray[(y - 1) * width + (x - 1)] -
-        2 * gray[(y - 1) * width + x] -
-        gray[(y - 1) * width + (x + 1)] +
-        gray[(y + 1) * width + (x - 1)] +
-        2 * gray[(y + 1) * width + x] +
-        gray[(y + 1) * width + (x + 1)];
-      const mag = Math.abs(gx) + Math.abs(gy);
-      const contrastFromBorder = Math.abs(gray[y * width + x] - borderAvg);
-
-      if (mag > 125 || (mag > 70 && contrastFromBorder > 32)) {
-        strongEdgeCount += 1;
-        const s = x + y;
-        const d = x - y;
-        if (s < minSum) {
-          minSum = s;
-          tl = { x, y };
-        }
-        if (s > maxSum) {
-          maxSum = s;
-          br = { x, y };
-        }
-        if (d > maxDiff) {
-          maxDiff = d;
-          tr = { x, y };
-        }
-        if (d < minDiff) {
-          minDiff = d;
-          bl = { x, y };
-        }
+  // 6. 선택된 티켓 영역의 외곽 경계 픽셀 추출
+  const boundaryPts: Point2D[] = [];
+  let selectedArea = 0;
+  for (let y = 0; y < height; y += 1) {
+    const rowOff = y * width;
+    for (let x = 0; x < width; x += 1) {
+      const idx = rowOff + x;
+      if (!selectedIds.has(labels[idx])) continue;
+      selectedArea += 1;
+      const isEdge =
+        x === 0 ||
+        x === width - 1 ||
+        y === 0 ||
+        y === height - 1 ||
+        !selectedIds.has(labels[idx - 1]) ||
+        !selectedIds.has(labels[idx + 1]) ||
+        !selectedIds.has(labels[idx - width]) ||
+        !selectedIds.has(labels[idx + width]);
+      if (isEdge) {
+        boundaryPts.push({ x, y });
       }
     }
   }
 
-  const totalInner = (width - marginX * 2) * (height - marginY * 2);
-  if (strongEdgeCount < Math.max(25, totalInner * 0.004)) {
-    return DEFAULT_TICKET_QUAD.map((p) => ({ ...p })) as QuadPoints;
+  if (selectedArea < total * 0.06 || boundaryPts.length < 16) {
+    return fallback();
   }
 
-  const cand: QuadPoints = [
-    clampPoint({ x: tl.x / width, y: tl.y / height }),
-    clampPoint({ x: tr.x / width, y: tr.y / height }),
-    clampPoint({ x: br.x / width, y: br.y / height }),
-    clampPoint({ x: bl.x / width, y: bl.y / height }),
-  ];
-
-  // 사각형 면적 검증 (Shoelace 공식): 전체의 12% 미만 또는 94% 초과면 기본 여백으로 안전 폴백
-  let area2 = 0;
-  for (let i = 0; i < 4; i += 1) {
-    const p1 = cand[i];
-    const p2 = cand[(i + 1) % 4];
-    area2 += p1.x * p2.y - p2.x * p1.y;
+  // 7. 볼록껍질(Convex Hull) → 최대내접·외접 사각형 vs 최소면적 회전 사각형(OBB) 중 더 밀착된 4꼭짓점 선택
+  const hull = computeConvexHull(boundaryPts);
+  const hullArea = polygonArea(hull);
+  const solidity = selectedArea / Math.max(1, hullArea);
+  if (hull.length < 4 || hullArea < total * 0.06 || solidity < 0.62) {
+    return fallback();
   }
-  const area = Math.abs(area2) * 0.5;
-  if (!isConvexQuad(cand) || area < 0.12 || area > 0.94) {
-    return DEFAULT_TICKET_QUAD.map((p) => ({ ...p })) as QuadPoints;
+
+  const obb = computeMinimumAreaOBB(hull);
+  const enclosing = fitConvexHullEnclosingQuad(hull, width, height);
+
+  let bestPixelQuad: QuadPoints | null = null;
+  if (enclosing && (!obb || enclosing.area <= obb.area * 1.02)) {
+    bestPixelQuad = enclosing.corners;
+  } else if (obb && obb.area > 0) {
+    bestPixelQuad = obb.corners;
+  }
+  if (!bestPixelQuad) {
+    return fallback();
+  }
+
+  const finalQuadArea = polygonArea(bestPixelQuad);
+  if (selectedArea / Math.max(1, finalQuadArea) < 0.55) {
+    return fallback();
+  }
+
+  // 8. 미세 외곽 안전 여백(0.4%) 적용 후 [0..1] 정규화
+  const maxX = Math.max(1, width - 1);
+  const maxY = Math.max(1, height - 1);
+  const cx =
+    (bestPixelQuad[0].x + bestPixelQuad[1].x + bestPixelQuad[2].x + bestPixelQuad[3].x) * 0.25;
+  const cy =
+    (bestPixelQuad[0].y + bestPixelQuad[1].y + bestPixelQuad[2].y + bestPixelQuad[3].y) * 0.25;
+  const padFactor = 1.004;
+
+  const cand: QuadPoints = bestPixelQuad.map((p) =>
+    clampPoint({
+      x: (cx + (p.x - cx) * padFactor) / maxX,
+      y: (cy + (p.y - cy) * padFactor) / maxY,
+    }),
+  ) as QuadPoints;
+
+  const normArea = polygonArea(cand);
+  const touchesAllBorders =
+    Math.min(cand[0].x, cand[3].x) <= 0.015 &&
+    Math.max(cand[1].x, cand[2].x) >= 0.985 &&
+    Math.min(cand[0].y, cand[1].y) <= 0.015 &&
+    Math.max(cand[2].y, cand[3].y) >= 0.985;
+
+  if (!isConvexQuad(cand) || normArea < 0.06 || normArea > 0.97 || (touchesAllBorders && normArea > 0.95)) {
+    return fallback();
   }
 
   return cand;
@@ -442,7 +1077,7 @@ export function rotateCanvas90CW(src: HTMLCanvasElement): HTMLCanvasElement {
  * 작업용 Canvas에서 저해상도 썸네일을 추출해 초기 4꼭짓점 경계를 자동 추정한다.
  */
 export function autoDetectQuadFromCanvas(srcCanvas: HTMLCanvasElement): QuadPoints {
-  const probeMax = 240;
+  const probeMax = 280;
   const scale = Math.min(1, probeMax / Math.max(1, srcCanvas.width, srcCanvas.height));
   const w = Math.max(24, Math.round(srcCanvas.width * scale));
   const h = Math.max(24, Math.round(srcCanvas.height * scale));

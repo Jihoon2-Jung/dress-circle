@@ -232,6 +232,147 @@ describe('Phase 1-1: 순수 Canvas 4꼭짓점 원근 보정(Homography) & 필터
     expect(fallback).toEqual(DEFAULT_TICKET_QUAD);
   });
 
+  it('나무결 책상 위 기울어진 티켓·원근 사다리꼴·2장 세로 배치·흰 배경 위 컬러 티켓의 실제 4꼭짓점을 정밀 추정한다', () => {
+    const pointInPoly = (x: number, y: number, poly: Array<{ x: number; y: number }>) => {
+      let inside = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i, i += 1) {
+        const xi = poly[i].x;
+        const yi = poly[i].y;
+        const xj = poly[j].x;
+        const yj = poly[j].y;
+        if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi + 1e-9) + xi) {
+          inside = !inside;
+        }
+      }
+      return inside;
+    };
+
+    const renderScene = (
+      w: number,
+      h: number,
+      bgFn: (x: number, y: number) => [number, number, number],
+      polys: Array<Array<{ x: number; y: number }>>,
+      fgFn: (x: number, y: number) => [number, number, number],
+    ) => {
+      const data = new Uint8ClampedArray(w * h * 4);
+      for (let y = 0; y < h; y += 1) {
+        for (let x = 0; x < w; x += 1) {
+          const inFg = polys.some((poly) => pointInPoly(x, y, poly));
+          const [r, g, b] = inFg ? fgFn(x, y) : bgFn(x, y);
+          const idx = (y * w + x) * 4;
+          data[idx] = Math.max(0, Math.min(255, r));
+          data[idx + 1] = Math.max(0, Math.min(255, g));
+          data[idx + 2] = Math.max(0, Math.min(255, b));
+          data[idx + 3] = 255;
+        }
+      }
+      return data;
+    };
+
+    const woodBg = (x: number, y: number): [number, number, number] => {
+      const grain = Math.sin(y * 0.45 + Math.sin(x * 0.08) * 2) * 14 + ((x * 17 + y * 31) % 13) - 6;
+      const grad = (x / 200) * 18;
+      return [122 + grain + grad, 64 + grain * 0.6 + grad * 0.5, 34 + grain * 0.4];
+    };
+    const paperFg = (x: number, y: number): [number, number, number] => {
+      const isText = (y % 14 === 0 || y % 14 === 1) && x % 7 < 4;
+      return isText ? [35, 35, 40] : [238, 236, 228];
+    };
+
+    const w = 220;
+    const h = 280;
+
+    // 1) 나무 책상 위 -12도 기울어진 단일 티켓
+    const ang = (-12 * Math.PI) / 180;
+    const rot = (dx: number, dy: number) => ({
+      x: 110 + dx * Math.cos(ang) - dy * Math.sin(ang),
+      y: 140 + dx * Math.sin(ang) + dy * Math.cos(ang),
+    });
+    const tilted = [rot(-60, -90), rot(60, -90), rot(60, 90), rot(-60, 90)];
+    const qTilted = detectInitialTicketQuad(renderScene(w, h, woodBg, [tilted], paperFg), w, h);
+    expect(isConvexQuad(qTilted)).toBe(true);
+    tilted.forEach((pt, idx) => {
+      expect(Math.abs(qTilted[idx].x - pt.x / (w - 1))).toBeLessThan(0.03);
+      expect(Math.abs(qTilted[idx].y - pt.y / (h - 1))).toBeLessThan(0.03);
+    });
+
+    // 2) 비스듬히 촬영된 원근 사다리꼴 티켓
+    const trapezoid = [
+      { x: 55, y: 40 },
+      { x: 165, y: 45 },
+      { x: 195, y: 235 },
+      { x: 25, y: 230 },
+    ];
+    const qTrap = detectInitialTicketQuad(renderScene(w, h, woodBg, [trapezoid], paperFg), w, h);
+    expect(isConvexQuad(qTrap)).toBe(true);
+    trapezoid.forEach((pt, idx) => {
+      expect(Math.abs(qTrap[idx].x - pt.x / (w - 1))).toBeLessThan(0.03);
+      expect(Math.abs(qTrap[idx].y - pt.y / (h - 1))).toBeLessThan(0.03);
+    });
+
+    // 3) 나무 책상 위 2장 세로 배치(약간의 좌우 단차·간격 포함) — 두 장 통합 감지 및 하단 책상 제거
+    const stackedA = [
+      { x: 35, y: 35 },
+      { x: 185, y: 30 },
+      { x: 187, y: 130 },
+      { x: 37, y: 135 },
+    ];
+    const stackedB = [
+      { x: 30, y: 145 },
+      { x: 180, y: 140 },
+      { x: 182, y: 240 },
+      { x: 32, y: 245 },
+    ];
+    const qStacked = detectInitialTicketQuad(
+      renderScene(w, h, woodBg, [stackedA, stackedB], paperFg),
+      w,
+      h,
+    );
+    expect(isConvexQuad(qStacked)).toBe(true);
+    expect(qStacked[0].y).toBeGreaterThan(0.09);
+    expect(qStacked[0].y).toBeLessThan(0.16);
+    expect(qStacked[2].y).toBeGreaterThan(0.83);
+    expect(qStacked[2].y).toBeLessThan(0.9);
+    expect(qStacked[0].x).toBeGreaterThan(0.11);
+    expect(qStacked[1].x).toBeLessThan(0.89);
+
+    // 4) 밝은 흰 책상 위 어두운 컬러 포토티켓
+    const whiteBg = (x: number, y: number): [number, number, number] => [
+      240 - (x % 5),
+      240 - (y % 5),
+      238,
+    ];
+    const crimsonFg = (_x: number, y: number): [number, number, number] => [110 + (y % 20), 28, 46];
+    const photoRect = [
+      { x: 40, y: 50 },
+      { x: 180, y: 50 },
+      { x: 180, y: 230 },
+      { x: 40, y: 230 },
+    ];
+    const qDark = detectInitialTicketQuad(
+      renderScene(w, h, whiteBg, [photoRect], crimsonFg),
+      w,
+      h,
+    );
+    expect(isConvexQuad(qDark)).toBe(true);
+    expect(Math.abs(qDark[0].x - 40 / (w - 1))).toBeLessThan(0.03);
+    expect(Math.abs(qDark[2].y - 230 / (h - 1))).toBeLessThan(0.03);
+
+    // 5) 이미 여백 없이 꽉 찬 흰 종이 위 얇은 글씨만 있는 경우 오탐 축소 없이 기본 여백 폴백
+    const fullText = renderScene(w, h, () => [238, 236, 230], [], () => [0, 0, 0]);
+    for (let y = 20; y < h - 20; y += 16) {
+      for (let x = 20; x < w - 20; x += 1) {
+        if (x % 9 < 5) {
+          const idx = (y * w + x) * 4;
+          fullText[idx] = 30;
+          fullText[idx + 1] = 30;
+          fullText[idx + 2] = 30;
+        }
+      }
+    }
+    expect(detectInitialTicketQuad(fullText, w, h)).toEqual(DEFAULT_TICKET_QUAD);
+  });
+
   it('티켓 필터(original / vivid / scan)가 원본 보존, 대비 보정, 감열지 스캔 화이트닝을 수행한다', () => {
     // 어두운 글자(70) + 누런 종이 배경(195, 185, 150) 샘플
     const makePixels = () => {
