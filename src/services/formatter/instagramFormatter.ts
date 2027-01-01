@@ -17,6 +17,7 @@ export type InstagramFormattableReview = Pick<
   | 'postscripts'
   | 'hashtags'
   | 'hideHashtagsOnCopy'
+  | 'rawMemo'
 >;
 
 export interface InstagramLengthStatus {
@@ -123,6 +124,14 @@ export function formatReviewForInstagram(review: InstagramFormattableReview): st
     .map((item) => `+ ${item}`);
   if (cleanedPostscripts.length > 0) {
     bodyBlocks.push(cleanedPostscripts.join('\n'));
+  }
+
+  // 정형 비평 항목이 비어 있고 자유 메모 원문만 저장된 기록은 복사 시 메모 본문을 그대로 포함
+  if (bodyBlocks.length === 0 && review.rawMemo) {
+    const memoBody = normalizeLineEndings(review.rawMemo).trim();
+    if (memoBody.length > 0) {
+      bodyBlocks.push(memoBody);
+    }
   }
 
   const mainText =

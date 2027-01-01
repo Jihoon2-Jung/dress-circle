@@ -13,10 +13,9 @@ function dedupeStrings(items: string[]): string[] {
 }
 
 /**
- * 후기 본문(한줄평·비평 3축·추천·부록·추천 상태)이 1항목 이상 작성되었는지 판별한다.
- * false이면 티켓으로만 등록된 '후기 없는 관람 기록(티켓 기록)'으로 취급한다.
+ * 구조화된 후기 항목(한줄평·비평 3축·추천·부록·추천 상태)이 1항목 이상 작성되었는지 판별한다.
  */
-export function hasReviewBody(
+export function hasStructuredReviewBody(
   review: Pick<
     TheaterReview,
     'oneLiner' | 'critique' | 'recommendation' | 'recommendationStatus' | 'postscripts'
@@ -31,6 +30,19 @@ export function hasReviewBody(
       review.postscripts.some((p) => p.trim().length > 0) ||
       (review.recommendationStatus && review.recommendationStatus !== 'unspecified'),
   );
+}
+
+/**
+ * 후기 본문(구조화된 항목 또는 자유 메모 원문)이 1항목 이상 작성되었는지 판별한다.
+ * false이면 티켓으로만 등록된 '후기 없는 관람 기록(티켓 기록)'으로 취급한다.
+ */
+export function hasReviewBody(
+  review: Pick<
+    TheaterReview,
+    'oneLiner' | 'critique' | 'recommendation' | 'recommendationStatus' | 'postscripts' | 'rawMemo'
+  >,
+): boolean {
+  return hasStructuredReviewBody(review) || Boolean(review.rawMemo?.trim());
 }
 
 /**

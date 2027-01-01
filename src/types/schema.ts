@@ -62,6 +62,8 @@ export interface TheaterReview {
   internalThemes: string[]; // 맥락 검색 보조 키워드 (예: ['비극', '2막전환', '메타연극', '조명연출'])
   photoFileIds?: string[]; // Google Drive photos/ 내 WebP 파일 ID
   ticket?: TicketRecord; // 전체 후기 공통 실물 티켓 정보 및 티켓 사진 (인스타 복사 미포함)
+  /** 애플 메모장 스타일 자유 메모 원문 (저장 후에도 유실 없이 보관 · 정형 본문 없을 때 본문/복사에 사용) */
+  rawMemo?: string;
   sourceMeta?: TheaterReviewSourceMeta;
   createdAt: string; // ISO 8601
   updatedAt: string; // ISO 8601
@@ -100,7 +102,7 @@ export interface TheaterDraft {
   internalThemes: string[];
   photoFileIds?: string[];
   ticket?: TicketRecord;
-  /** 애플 메모장 스타일 자유 메모 원문 (임시저장 전용 · 정식 후기 발행 시 제외) */
+  /** 애플 메모장 스타일 자유 메모 원문 (저장/임시저장 모두 보관) */
   rawMemo?: string;
   createdAt: string; // ISO 8601
   updatedAt: string; // ISO 8601

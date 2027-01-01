@@ -1,4 +1,4 @@
-import { hasReviewBody } from '@/types/reviewHelpers';
+import { hasReviewBody, hasStructuredReviewBody } from '@/types/reviewHelpers';
 import type {
   ReviewEmbeddingRecord,
   TheaterEmbeddingIndex,
@@ -108,6 +108,7 @@ export function buildEmbeddingDocument(review: TheaterReview): string {
     review.critique.stagecraft.trim(),
     review.recommendation?.trim() ?? '',
     review.postscripts.join('\n').trim(),
+    !hasStructuredReviewBody(review) ? (review.rawMemo?.trim() ?? '') : '',
   ].filter((part) => part.length > 0);
 
   return sections.join('\n').normalize('NFC');

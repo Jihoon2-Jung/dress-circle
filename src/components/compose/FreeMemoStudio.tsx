@@ -253,10 +253,10 @@ export function FreeMemoStudio({
       {/* 애플 메모장 스타일 백지 자유 글쓰기 캔버스 */}
       <section className="overflow-hidden rounded-2xl border border-subtle bg-surface shadow-card">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-subtle bg-canvas/50 px-4 py-2.5">
-          <div className="flex items-center gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
             <span className="font-bold text-primary">자유 메모장</span>
             <span className="text-[11px] text-secondary">
-              항목 구분 없이 떠오르는 대로 편하게 적으세요
+              그대로 저장해도 메모 원문이 안전하게 보관됩니다
             </span>
           </div>
           <div className="flex items-center gap-2">

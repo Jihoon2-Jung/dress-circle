@@ -150,11 +150,10 @@ export interface ReviewInput {
   internalThemes: string[];
   photoFileIds?: string[];
   ticket?: TicketRecord;
+  rawMemo?: string;
 }
 
-export type DraftInput = ReviewInput & {
-  rawMemo?: string;
-};
+export type DraftInput = ReviewInput;
 
 export interface BatchProgress {
   running: boolean;

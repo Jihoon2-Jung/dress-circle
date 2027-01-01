@@ -26,6 +26,7 @@ import {
   buildTicketSummaryParts,
   getReviewCoverPhoto,
   hasReviewBody,
+  hasStructuredReviewBody,
 } from '@/types/reviewHelpers';
 import type { TheaterReview } from '@/types/schema';
 
@@ -183,6 +184,8 @@ export function ReviewCard({
   const [copied, setCopied] = useState(false);
   const copiedTimerRef = useRef<number | null>(null);
   const isReview = hasReviewBody(review);
+  const isStructured = hasStructuredReviewBody(review);
+  const isMemoOnly = !isStructured && Boolean(review.rawMemo?.trim());
   const coverPhoto = getReviewCoverPhoto(review);
   const hasNoPhotos = !coverPhoto;
   const ticketSummaryParts = buildTicketSummaryParts(review.ticket);
@@ -200,6 +203,7 @@ export function ReviewCard({
     review.critique.acting ||
     review.critique.stagecraft ||
     review.recommendation ||
+    review.rawMemo ||
     '';
 
   const handleCopy = async () => {
@@ -263,6 +267,15 @@ export function ReviewCard({
               >
                 <Ticket className="h-3 w-3 text-spotlight" />
                 티켓 기록
+              </span>
+            )}
+
+            {isMemoOnly && (
+              <span
+                className="inline-flex items-center rounded-full bg-velvet/10 px-2 py-0.5 text-[11px] font-semibold text-velvet"
+                title="자유 메모로 저장된 후기입니다"
+              >
+                메모
               </span>
             )}
 

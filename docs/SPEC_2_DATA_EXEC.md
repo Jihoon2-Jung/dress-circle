@@ -64,6 +64,8 @@ export interface TheaterReview {
   photoFileIds?: string[]; // Google Drive photos/ 내 관극(커튼콜·현장) WebP 파일 ID
   /** 실물 티켓 사진 및 메타데이터 (모든 후기·티켓 기록 공통 선택 슬롯, 인스타 복사본 미포함) */
   ticket?: TicketRecord;
+  /** 애플 메모장 스타일 자유 메모 원문 (저장/임시저장 모두 보관) */
+  rawMemo?: string;
   sourceMeta?: {
     importedFrom?: 'instagram' | 'ticket';
     postKey?: string;
@@ -121,13 +123,13 @@ export interface TheaterDatabase {
 ```
 
 ### 1.2 Zod 검증 불변식 (`src/types/validation.ts`) & 도메인 헬퍼 (`src/types/reviewHelpers.ts`)
-* `title`, `venue`는 정식 후기(`TheaterReview`)에서 공백 제외 1자 이상 필수. 임시저장(`TheaterDraft`)에서는 미완성 빈 문자열과 자유 메모 원문(`rawMemo`, 최대 25,000자)을 허용해 `reviews[]`(검색·아카이브 통계·N차·임베딩·사진 누락 집계)와 완전히 격리한다.
+* `title`, `venue`는 정식 후기(`TheaterReview`)에서 공백 제외 1자 이상 필수. `rawMemo?: string`(최대 25,000자)은 **임시저장(`TheaterDraft`)과 정식 후기(`TheaterReview`) 모두**에서 허용해, 티켓 기록에 자유 메모를 작성하고 `[저장]`해도 원문이 유실되지 않도록 보관한다.
 * `metadata.customSkillPrompt`는 최대 8,000자의 선택 문자열(또는 `null`/`undefined`)로 기존 `schemaVersion: 1` DB와 100% 하위 호환된다.
 * `watchedDate`는 `YYYY-MM-DD` 형식 및 실제 달력 유효성(`2026-02-30` 거부) 검증 (`dateUncertain === true`인 미확정 티켓 기록 및 `TheaterDraft`에서는 빈 문자열 `''`도 허용하되, 입력 시 동일하게 실달력 검증). `dateUncertain === true` 기록은 월별·요일별·시간대 통계 및 중복 날짜+작품 자동 병합·경고에서 자동 제외되며, 연도가 확인된 `watchedDate` 보유 건만 연도별 추이에 집계된다.
 * `personalCode`는 절대 정수 변환/트림 변조하지 않으며 빈 문자열도 허용하되 문자열 원형 보존.
 * **별점 필드 금지:** `rating`/`score`/`stars`/`starRating`/`grade` 필드를 스키마에 정의하지 않으며 `TheaterReview`, `TheaterDraft`, `TicketRecord` 및 Cloudflare Worker AI Sanitizer 모두에서 차단한다.
 * **`ticket` 검증 및 정규화:** `ticket.price`는 `0 ~ 10,000,000` 정수(무료·초대권 `0` 허용), `ticket.photoFileIds`는 최대 5장, `ticket.cast`는 최대 40명(중복 제거), 모든 하위 필드가 비어 있는 `ticket` 객체는 자동으로 `undefined`로 축약된다. `ticket: null` 입력도 안전하게 `undefined`로 수용한다.
-* **동적 후기 본문 판별 (`src/types/reviewHelpers.ts`):** 별도 boolean 플래그를 DB에 중복 저장하지 않고 `hasReviewBody(review)`로 `oneLiner` / `critique.*` / `recommendation` / `postscripts` / `selectionReason` 존재 여부를 동적 판정한다. `getAllReviewPhotoFileIds`, `getReviewCoverPhoto`, `mergeTicketRecords` 등으로 일반 사진과 티켓 사진을 통합 관리하되 기존 관극 사진을 덮어쓰지 않는다.
+* **동적 후기 본문 판별 (`src/types/reviewHelpers.ts`):** 별도 boolean 플래그를 DB에 중복 저장하지 않고 `hasStructuredReviewBody(review)`(`oneLiner`/`critique.*`/`recommendation`/`recommendationStatus`/`postscripts`)와 `hasReviewBody(review)`(`hasStructuredReviewBody(review) || Boolean(review.rawMemo?.trim())`)로 동적 판정한다. 정형 본문이 비어 있고 `rawMemo`만 저장된 기록은 복사·하이브리드 검색·임베딩에 `rawMemo`를 포함하되, 정형 본문이 있으면 기존 9단 복사 포맷과 임베딩 해시를 변경하지 않는다. `getAllReviewPhotoFileIds`, `getReviewCoverPhoto`, `mergeTicketRecords` 등으로 일반 사진과 티켓 사진을 통합 관리하되 기존 관극 사진을 덮어쓰지 않는다.
 * `reviews[].id` 및 `drafts[].id` 중복 금지.
 * 크기 상한 및 문자열 정규화(Unicode NFC, 불필요한 `\r\n` → `\n` 통일).
 

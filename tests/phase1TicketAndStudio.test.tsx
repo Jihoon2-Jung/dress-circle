@@ -21,6 +21,7 @@ import {
   requestTicketOcr,
   resolveWorkerBaseUrl,
 } from '@/services/ai/dressCircleAiClient';
+import { formatReviewForInstagram } from '@/services/formatter/instagramFormatter';
 import {
   DEFAULT_TICKET_QUAD,
   applyHomography,
@@ -36,7 +37,7 @@ import {
 import { parseDressCircleDeepLink } from '@/services/native/nativeBridge';
 import type { ComposeDraftPayload } from '@/services/storage/localCache';
 import { useTheaterStore } from '@/store/useTheaterStore';
-import { hasReviewBody } from '@/types/reviewHelpers';
+import { hasReviewBody, hasStructuredReviewBody } from '@/types/reviewHelpers';
 import type { TheaterDatabase, TheaterReview } from '@/types/schema';
 import { createEmptyTheaterDatabase, parseTheaterDatabase } from '@/types/validation';
 
@@ -867,5 +868,68 @@ describe('Phase 1-3: 3모드 글쓰기 스튜디오 · 후기 대기 티켓 인�
     expect(screen.getByText('dresscircle://import?mode=paste&text=')).toBeInTheDocument();
     expect(screen.getByText('dresscircle://scan')).toBeInTheDocument();
     expect(screen.queryByText(/9단/)).not.toBeInTheDocument();
+  });
+
+  it('티켓 기록 수정(?edit=)에서 자유 메모(rawMemo)를 작성하고 [저장]하면 유실 없이 보관·표시·복사·재편집된다', async () => {
+    const user = userEvent.setup();
+    const memoText = '2막의 조명이 무대 전체를 천천히 삼키는 장면이 오래 남았다.\n+ 배우 호흡이 유독 좋았다.';
+
+    const { unmount } = render(
+      <MemoryRouter initialEntries={['/compose?edit=ticket-wait-1&mode=memo']}>
+        <Routes>
+          <Route path="/" element={<ReviewsPage />} />
+          <Route path="/compose" element={<ComposePage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const memoBox = screen.getByLabelText('자유 관극 메모');
+    await user.type(memoBox, memoText);
+    await user.click(screen.getByRole('button', { name: /^저장$/ }));
+
+    await waitFor(() => {
+      const saved = useTheaterStore.getState().db?.reviews.find((r) => r.id === 'ticket-wait-1');
+      expect(saved).toBeTruthy();
+      expect(saved?.rawMemo).toBe(memoText);
+      expect(hasReviewBody(saved!)).toBe(true);
+      expect(hasStructuredReviewBody(saved!)).toBe(false);
+      expect(saved?.ticket?.seat).toBe('1층 A구역 5열 11번');
+      expect(saved?.ticket?.photoFileIds).toEqual(['ticket-photo-1']);
+    });
+
+    const savedMemoReview = useTheaterStore
+      .getState()
+      .db!.reviews.find((r) => r.id === 'ticket-wait-1')!;
+    expect(formatReviewForInstagram(savedMemoReview)).toContain(memoText);
+
+    // 정형 본문이 있는 후기에서는 rawMemo가 인스타 복사본에 섞이지 않아야 한다
+    expect(
+      formatReviewForInstagram({
+        ...savedMemoReview,
+        critique: {
+          directionAndScript: '정리된 연출 비평',
+          acting: '',
+          stagecraft: '',
+        },
+      }),
+    ).not.toContain('오래 남았다');
+
+    // ReviewsPage 카드에 메모 배지/본문 노출 및 상세 시트 자유 메모 카드 표시 검증
+    expect(await screen.findByText('메모')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '벚꽃동산' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('자유 메모 후기')).toBeInTheDocument();
+    expect(within(dialog).getByText(/2막의 조명이 무대 전체를/)).toBeInTheDocument();
+    unmount();
+
+    // 재편집 시 자유 메모 모드로 열리며 기존 rawMemo가 그대로 복원된다
+    render(
+      <MemoryRouter initialEntries={['/compose?edit=ticket-wait-1']}>
+        <Routes>
+          <Route path="/compose" element={<ComposePage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByLabelText('자유 관극 메모')).toHaveValue(memoText);
   });
 });

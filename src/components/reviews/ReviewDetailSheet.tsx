@@ -7,6 +7,7 @@ import {
   ChevronRight,
   ChevronUp,
   ClipboardCopy,
+  FileText,
   History,
   ImageOff,
   ImagePlus,
@@ -36,6 +37,7 @@ import { useTheaterStore } from '@/store/useTheaterStore';
 import {
   formatTicketPrice,
   hasReviewBody,
+  hasStructuredReviewBody,
   hasTicketData,
 } from '@/types/reviewHelpers';
 import type { TheaterEmbeddingIndex, TheaterReview } from '@/types/schema';
@@ -249,6 +251,7 @@ export function ReviewDetailSheet({
   const [draftPhotoOrder, setDraftPhotoOrder] = useState<string[]>([]);
   const [savingPhotoOrder, setSavingPhotoOrder] = useState(false);
   const [ticketDetailsOpen, setTicketDetailsOpen] = useState(false);
+  const [rawMemoOpen, setRawMemoOpen] = useState(false);
   const [editingSeatNote, setEditingSeatNote] = useState(false);
   const [seatNoteInput, setSeatNoteInput] = useState('');
   const [savingSeatNote, setSavingSeatNote] = useState(false);
@@ -258,6 +261,7 @@ export function ReviewDetailSheet({
 
   useEffect(() => {
     setTicketDetailsOpen(false);
+    setRawMemoOpen(false);
   }, [review?.id]);
 
   useEffect(() => {
@@ -290,6 +294,8 @@ export function ReviewDetailSheet({
   if (!review) return null;
 
   const isReview = hasReviewBody(review);
+  const isStructuredReview = hasStructuredReviewBody(review);
+  const savedRawMemo = review.rawMemo?.trim() ?? '';
   const hasTicket = hasTicketData(review.ticket);
   const ticket = review.ticket;
   const ticketPhotos = ticket?.photoFileIds ?? [];
@@ -628,6 +634,29 @@ export function ReviewDetailSheet({
             </section>
           )}
 
+          {/* 자유 메모 원문으로 저장된 후기 (정형 항목 미분리 상태) */}
+          {!isStructuredReview && savedRawMemo && (
+            <article className="space-y-3 rounded-2xl border border-subtle bg-surface p-4 shadow-card sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-velvet/10 px-2.5 py-0.5 text-[11px] font-bold text-velvet">
+                  <FileText className="h-3 w-3" />
+                  자유 메모 후기
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onEdit(review.id)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-subtle bg-elevated px-2.5 py-1 text-[11px] font-semibold text-secondary transition-colors hover:border-velvet/40 hover:text-velvet"
+                >
+                  <Pencil className="h-3 w-3" />
+                  메모 수정 · 정리
+                </button>
+              </div>
+              <p className="whitespace-pre-line text-[15px] leading-[1.75] text-primary">
+                {savedRawMemo}
+              </p>
+            </article>
+          )}
+
           {/* 5. 한줄평 (매거진 인용구 스타일) */}
           {review.oneLiner && (
             <blockquote className="rounded-r-2xl border-l-[3px] border-spotlight bg-elevated/45 px-4 py-3 text-[15px] font-semibold leading-relaxed text-primary">
@@ -749,6 +778,35 @@ export function ReviewDetailSheet({
                       {theme}
                     </span>
                   ))}
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* 구조화된 후기와 함께 보관된 원본 자유 메모 (접이식) */}
+          {isStructuredReview && savedRawMemo && (
+            <section className="overflow-hidden rounded-2xl border border-subtle bg-elevated/35">
+              <button
+                type="button"
+                onClick={() => setRawMemoOpen((v) => !v)}
+                aria-expanded={rawMemoOpen}
+                className="flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left text-xs font-semibold text-secondary transition-colors hover:text-primary"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <FileText className="h-3.5 w-3.5 text-velvet" />
+                  원본 자유 메모 보기
+                </span>
+                {rawMemoOpen ? (
+                  <ChevronUp className="h-4 w-4 shrink-0" />
+                ) : (
+                  <ChevronDown className="h-4 w-4 shrink-0" />
+                )}
+              </button>
+              {rawMemoOpen && (
+                <div className="border-t border-subtle/70 px-4 py-3">
+                  <p className="whitespace-pre-line text-sm leading-[1.7] text-primary">
+                    {savedRawMemo}
+                  </p>
                 </div>
               )}
             </section>

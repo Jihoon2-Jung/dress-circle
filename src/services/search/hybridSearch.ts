@@ -40,6 +40,7 @@ export type SearchFieldKey =
   | 'stagecraft'
   | 'recommendation'
   | 'postscripts'
+  | 'rawMemo'
   | 'hashtags'
   | 'ticketMeta';
 
@@ -54,6 +55,7 @@ const FIELD_WEIGHTS: Record<SearchFieldKey, number> = {
   stagecraft: 0.55,
   recommendation: 0.5,
   ticketMeta: 0.5,
+  rawMemo: 0.5,
   postscripts: 0.45,
   hashtags: 0.4,
 };
@@ -69,6 +71,7 @@ const FIELD_REASON_LABELS: Record<SearchFieldKey, string> = {
   stagecraft: '무대·조명 비평 일치',
   recommendation: '추천 메모 일치',
   ticketMeta: '티켓 정보 일치',
+  rawMemo: '자유 메모 일치',
   postscripts: '부록 일치',
   hashtags: '해시태그 일치',
 };
@@ -177,6 +180,7 @@ function getReviewFields(review: TheaterReview): FieldEntry[] {
     { key: 'stagecraft', raw: review.critique.stagecraft },
     { key: 'recommendation', raw: review.recommendation ?? '' },
     { key: 'ticketMeta', raw: ticketParts.join(' ') },
+    { key: 'rawMemo', raw: review.rawMemo ?? '' },
     { key: 'postscripts', raw: review.postscripts.join('\n') },
     { key: 'hashtags', raw: review.hashtags.join(' ') },
   ];

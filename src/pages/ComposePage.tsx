@@ -54,6 +54,7 @@ import {
 import { useTheaterStore, type DraftInput, type ReviewInput } from '@/store/useTheaterStore';
 import {
   getAllReviewPhotoFileIds,
+  hasStructuredReviewBody,
   hasReviewBody,
   mergeTicketRecords,
   normalizeTicketRecord,
@@ -166,7 +167,7 @@ function reviewToDraft(review: TheaterReview): ComposeDraftPayload {
     internalThemes: [...review.internalThemes],
     photoFileIds: [...(review.photoFileIds ?? [])],
     ticket: ticketRecordToDraft(review.ticket),
-    rawMemo: '',
+    rawMemo: review.rawMemo ?? '',
   };
 }
 
@@ -282,6 +283,7 @@ function draftToFormattable(draft: ComposeDraftPayload): InstagramFormattableRev
     postscripts: draft.postscripts,
     hashtags: draft.hashtags,
     hideHashtagsOnCopy: draft.hideHashtagsOnCopy,
+    rawMemo: draft.rawMemo,
   };
 }
 
@@ -298,10 +300,13 @@ function resolveInitialStudioMode(options: {
     return options.urlMode;
   }
   if (options.editingTarget) {
-    return hasReviewBody(options.editingTarget) ? 'structured' : 'memo';
+    return hasStructuredReviewBody(options.editingTarget) ? 'structured' : 'memo';
   }
   if (options.editingCloudDraft) {
-    if (options.editingCloudDraft.rawMemo?.trim() && !hasReviewBody(options.editingCloudDraft)) {
+    if (
+      options.editingCloudDraft.rawMemo?.trim() &&
+      !hasStructuredReviewBody(options.editingCloudDraft)
+    ) {
       return 'memo';
     }
     return 'structured';
@@ -484,6 +489,7 @@ export function ComposePage() {
       }
       setDraft({
         ...saved.payload,
+        rawMemo: saved.payload.rawMemo ?? baseDraft.rawMemo ?? '',
         ticket: saved.payload.ticket ?? baseDraft.ticket ?? createEmptyTicketDraft(),
       });
       setLocalDraftSavedAt(saved.updatedAt);
@@ -654,6 +660,7 @@ export function ComposePage() {
 
     const performancePeriodTrimmed = (draft.performancePeriod ?? '').trim();
     const dateHintTrimmed = (draft.dateHint ?? '').trim();
+    const rawMemoTrimmed = (draft.rawMemo ?? '').trim();
 
     return {
       title: draft.title,
@@ -680,6 +687,7 @@ export function ComposePage() {
       internalThemes: draft.internalThemes,
       photoFileIds: draft.photoFileIds,
       ticket: parsedTicket.ticket,
+      rawMemo: rawMemoTrimmed || undefined,
     };
   };
 
