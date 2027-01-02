@@ -928,7 +928,7 @@ export function ReviewPhotoThumb({
       )}
       {badge && (
         <span
-          className={`pointer-events-none absolute left-1 top-1 rounded-md px-1.5 py-0.5 text-[10px] font-bold leading-none tabular-nums text-white shadow-sm ${
+          className={`pointer-events-none absolute left-1 top-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[10px] font-bold leading-none tabular-nums text-white shadow-sm ${
             badgeTone === 'velvet' ? 'bg-velvet' : 'bg-black/65'
           }`}
         >

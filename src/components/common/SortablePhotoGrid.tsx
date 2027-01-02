@@ -111,7 +111,7 @@ export function SortablePhotoGrid({
               onDragOver={(e) => handleDragOver(idx, e)}
               onDrop={(e) => handleDrop(idx, e)}
               onDragEnd={handleDragEnd}
-              className={`flex w-24 flex-col items-center gap-1 rounded-2xl border p-1 transition-all ${
+              className={`flex w-[114px] flex-col items-center gap-1.5 rounded-2xl border p-1.5 transition-all ${
                 isDropTarget
                   ? 'scale-[1.03] border-velvet bg-velvet/10 ring-2 ring-velvet/40'
                   : isCover
@@ -122,7 +122,7 @@ export function SortablePhotoGrid({
               <ReviewPhotoThumb
                 fileId={fid}
                 alt={`${altPrefix} ${idx + 1}`}
-                sizeClass="h-[84px] w-[84px]"
+                sizeClass="h-[96px] w-[100px]"
                 badge={isCover ? '대표' : String(idx + 1)}
                 badgeTone={isCover ? 'velvet' : 'neutral'}
                 onClick={onOpenLightbox ? () => onOpenLightbox(fid) : undefined}
@@ -130,25 +130,25 @@ export function SortablePhotoGrid({
               />
 
               {photoFileIds.length >= 2 && (
-                <div className="flex w-full items-center justify-between gap-0.5 px-0.5">
+                <div className="flex w-full items-center justify-between gap-1">
                   <button
                     type="button"
                     disabled={disabled || idx === 0}
                     onClick={() => onReorder(reorderPhotoIds(photoFileIds, idx, idx - 1))}
                     aria-label={`사진 ${idx + 1} 이전으로 이동`}
                     title="앞으로 이동"
-                    className="inline-flex h-6 w-6 items-center justify-center rounded-lg border border-subtle bg-surface text-secondary transition-colors hover:border-velvet/40 hover:text-primary disabled:opacity-30"
+                    className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-subtle bg-surface text-secondary transition-colors hover:border-velvet/40 hover:text-primary disabled:opacity-30"
                   >
-                    <ChevronLeft className="h-3.5 w-3.5" />
+                    <ChevronLeft className="h-3.5 w-3.5 shrink-0" />
                   </button>
 
                   {isCover ? (
                     <span
-                      className="inline-flex flex-1 items-center justify-center gap-0.5 text-[10px] font-bold text-velvet"
+                      className="inline-flex min-w-0 flex-1 items-center justify-center gap-0.5 whitespace-nowrap text-[10px] font-bold leading-none text-velvet"
                       title="목록 대표 이미지"
                     >
-                      <GripVertical className="h-3 w-3 opacity-50" />
-                      대표
+                      <GripVertical className="h-3 w-3 shrink-0 opacity-50" />
+                      <span>대표</span>
                     </span>
                   ) : (
                     <button
@@ -157,10 +157,10 @@ export function SortablePhotoGrid({
                       onClick={() => onReorder(promotePhotoToCover(photoFileIds, idx))}
                       aria-label={`사진 ${idx + 1} 대표로 설정`}
                       title="첫 번째 대표 사진으로 지정"
-                      className="inline-flex h-6 flex-1 items-center justify-center gap-0.5 rounded-lg border border-subtle bg-surface px-1 text-[10px] font-bold text-secondary transition-colors hover:border-velvet/40 hover:text-velvet disabled:opacity-30"
+                      className="inline-flex h-6 min-w-0 flex-1 items-center justify-center gap-0.5 whitespace-nowrap rounded-lg border border-subtle bg-surface px-1 text-[10px] font-bold leading-none text-secondary transition-colors hover:border-velvet/40 hover:text-velvet disabled:opacity-30"
                     >
-                      <Star className="h-2.5 w-2.5" />
-                      대표
+                      <Star className="h-2.5 w-2.5 shrink-0" />
+                      <span>대표</span>
                     </button>
                   )}
 
@@ -170,9 +170,9 @@ export function SortablePhotoGrid({
                     onClick={() => onReorder(reorderPhotoIds(photoFileIds, idx, idx + 1))}
                     aria-label={`사진 ${idx + 1} 다음으로 이동`}
                     title="뒤로 이동"
-                    className="inline-flex h-6 w-6 items-center justify-center rounded-lg border border-subtle bg-surface text-secondary transition-colors hover:border-velvet/40 hover:text-primary disabled:opacity-30"
+                    className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-subtle bg-surface text-secondary transition-colors hover:border-velvet/40 hover:text-primary disabled:opacity-30"
                   >
-                    <ChevronRight className="h-3.5 w-3.5" />
+                    <ChevronRight className="h-3.5 w-3.5 shrink-0" />
                   </button>
                 </div>
               )}

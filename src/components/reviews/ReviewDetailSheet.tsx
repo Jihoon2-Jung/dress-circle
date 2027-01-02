@@ -7,6 +7,7 @@ import {
   ChevronRight,
   ChevronUp,
   ClipboardCopy,
+  FileDiff,
   FileText,
   History,
   ImageOff,
@@ -24,9 +25,11 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BottomSheet } from '@/components/common/BottomSheet';
 import { PhotoLightbox, ReviewPhotoThumb } from '@/components/common/PhotoLightbox';
 import { SortablePhotoGrid } from '@/components/common/SortablePhotoGrid';
+import { TextDiffViewer } from '@/components/compose/TextDiffViewer';
 import { SimilarReviewsPanel } from '@/components/reviews/SimilarReviewsPanel';
 import { UncertainDateHelperPanel } from '@/components/reviews/UncertainDateHelperPanel';
 import { getRewatchHistory } from '@/services/analytics/archiveCalculator';
+import { buildComparableReviewBody } from '@/services/diff/textDiff';
 import { copyTextToClipboard } from '@/services/formatter/clipboard';
 import {
   formatDisplayWatchMeta,
@@ -252,6 +255,7 @@ export function ReviewDetailSheet({
   const [savingPhotoOrder, setSavingPhotoOrder] = useState(false);
   const [ticketDetailsOpen, setTicketDetailsOpen] = useState(false);
   const [rawMemoOpen, setRawMemoOpen] = useState(false);
+  const [memoCompareOpen, setMemoCompareOpen] = useState(false);
   const [editingSeatNote, setEditingSeatNote] = useState(false);
   const [seatNoteInput, setSeatNoteInput] = useState('');
   const [savingSeatNote, setSavingSeatNote] = useState(false);
@@ -262,6 +266,7 @@ export function ReviewDetailSheet({
   useEffect(() => {
     setTicketDetailsOpen(false);
     setRawMemoOpen(false);
+    setMemoCompareOpen(false);
   }, [review?.id]);
 
   useEffect(() => {
@@ -783,25 +788,33 @@ export function ReviewDetailSheet({
             </section>
           )}
 
-          {/* 구조화된 후기와 함께 보관된 원본 자유 메모 (접이식) */}
+          {/* 구조화된 후기와 함께 보관된 원본 자유 메모 (접이식 + 전후 비교 모달) */}
           {isStructuredReview && savedRawMemo && (
             <section className="overflow-hidden rounded-2xl border border-subtle bg-elevated/35">
-              <button
-                type="button"
-                onClick={() => setRawMemoOpen((v) => !v)}
-                aria-expanded={rawMemoOpen}
-                className="flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left text-xs font-semibold text-secondary transition-colors hover:text-primary"
-              >
-                <span className="inline-flex items-center gap-1.5">
-                  <FileText className="h-3.5 w-3.5 text-velvet" />
-                  원본 자유 메모 보기
-                </span>
-                {rawMemoOpen ? (
-                  <ChevronUp className="h-4 w-4 shrink-0" />
-                ) : (
-                  <ChevronDown className="h-4 w-4 shrink-0" />
-                )}
-              </button>
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2">
+                <button
+                  type="button"
+                  onClick={() => setRawMemoOpen((v) => !v)}
+                  aria-expanded={rawMemoOpen}
+                  className="flex min-w-0 flex-1 items-center gap-1.5 py-0.5 text-left text-xs font-semibold text-secondary transition-colors hover:text-primary"
+                >
+                  <FileText className="h-3.5 w-3.5 shrink-0 text-velvet" />
+                  <span className="truncate">원본 자유 메모 보기</span>
+                  {rawMemoOpen ? (
+                    <ChevronUp className="h-4 w-4 shrink-0" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4 shrink-0" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMemoCompareOpen(true)}
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-velvet/35 bg-velvet/10 px-2.5 py-1 text-[11px] font-bold text-velvet transition-colors hover:bg-velvet hover:text-white"
+                >
+                  <FileDiff className="h-3 w-3 shrink-0" />
+                  원본 ↔ 완성 비교
+                </button>
+              </div>
               {rawMemoOpen && (
                 <div className="border-t border-subtle/70 px-4 py-3">
                   <p className="whitespace-pre-line text-sm leading-[1.7] text-primary">
@@ -1174,6 +1187,29 @@ export function ReviewDetailSheet({
         alt={`${review.title} 관극 사진`}
         onClose={() => setLightboxFileId(null)}
       />
+
+      {isStructuredReview && savedRawMemo && (
+        <BottomSheet
+          open={memoCompareOpen}
+          onClose={() => setMemoCompareOpen(false)}
+          title="원본 메모 ↔ 완성 후기 비교"
+          subtitle={review.title}
+          maxWidthClass="md:max-w-3xl"
+          scrollResetKey={review.id}
+        >
+          <TextDiffViewer
+            beforeText={savedRawMemo}
+            afterText={buildComparableReviewBody(review)}
+            beforeLabel="저장된 원본 메모"
+            afterLabel="완성된 후기 본문"
+            contextKeywords={[
+              review.venue,
+              ...(review.ticket?.cast ?? []),
+              ...(review.ticket?.production ? [review.ticket.production] : []),
+            ].filter(Boolean)}
+          />
+        </BottomSheet>
+      )}
     </>
   );
 }

@@ -1,6 +1,6 @@
 # JH Dress Circle — 데이터 · 검색 · 프록시 · 이관 작업지시서 2부 (`SPEC_2_DATA_EXEC`)
 
-> **앱 버전:** `v1.0.0` (2027-01-02 · `package.json` 단일 기준)
+> **앱 버전:** `v1.1.0` (2027-01-02 · `package.json` 단일 기준)
 > **문서 안내:** 본 문서는 [SPEC_1_UI_ARCH.md](./SPEC_1_UI_ARCH.md)와 짝을 이루는 2부 작업지시서(데이터 스키마·인스타 포맷터·하이브리드 검색·Cloudflare Workers AI 프록시·기존 151건 후기 이관·구현 마일스톤)입니다.
 
 ---
@@ -328,6 +328,7 @@ JH_Dress_Circle/
 │   │   ├── formatter/              # instagramFormatter.ts (9단 포맷터) + reviewParser.ts + clipboard.ts (네이티브/웹 분기)
 │   │   ├── search/                 # hybridSearch.ts + embeddingClient.ts + vectorCodec.ts
 │   │   ├── analytics/              # archiveCalculator.ts + venueNormalizer.ts (공연장 트리·일괄 병합·제목 정규화)
+│   │   ├── diff/                   # textDiff.ts (순수 TS 한국어 2단계 문단·단어/조사 Diff, 누락 디테일 감지, 문단 합본 조합)
 │   │   ├── media/                  # imageProcessor.ts + photoPicker.ts (네이티브 다중 앨범/웹 분기) + photoLoader.ts
 │   │   ├── native/                 # nativeBridge.ts (상태바·JSON 공유·포그라운드 생명주기·Android 뒤로가기)
 │   │   └── storage/                # googleDriveAdapter.ts + localOnlyAdapter.ts + syncEngine.ts + localCache.ts
@@ -346,12 +347,16 @@ JH_Dress_Circle/
 │   ├── mobileNative.test.ts        # Capacitor 네이티브 인증(TTL/Single-Flight/오프라인 NETWORK_ERROR/sessionGeneration), Drive 401 재시도, 클립보드, 다중 앨범 피커, 브릿지, 비블로킹 hydrate/photoLoader/보조 Drive 액션/UI 분기
 │   ├── photoLightbox.test.tsx      # PhotoLightbox 핀치·팬·더블탭 줌, 다중 사진 탐색(카운터/버튼/방향키/1x 스와이프), 1x 배경 터치 Ghost-Click 차단, 상태 안내 카드, BottomSheet html+body 3중 잠금
 │   ├── ticketRecords.test.tsx      # TicketRecord Zod/별점·가격0 검증, importDatabase('merge') 티켓 업서트-패치/종일반 분리, 26장 체크포인트 번들 업로드, Drive 429/503 재시도, 티켓 검색·임베딩 제외, ReviewsPage 3분할 필터/상세 티켓/ComposePage 보존/ArchivePage 분모 보정
+│   ├── phase1TicketAndStudio.test.tsx # 티켓 4꼭짓점 호모그래피·자동 경계 추정·3모드 스튜디오·대기 티켓 인박스·rawMemo 저장 보존
+│   ├── phase2ArchiveAndDateHelper.test.tsx # 티켓북·좌석 시야·지출 통계·AI Q&A·연간 리캡·날짜 추적 도우미
+│   ├── appVersionSync.test.tsx     # package.json ↔ docs/ 5종 단일 버전 표기 및 SettingsPage 버전 푸터 동기화 검증
+│   ├── textDiffAndCompare.test.tsx # 한국어 2단계 Diff 엔진, 누락 디테일 감지, FreeMemoStudio [다듬기 비교], 상세 비교 모달, SortablePhotoGrid 대표 배지 줄바꿈 방지
 │   ├── test_instagram_theater_importer.py # 151건 파서, Mojibake, AI JSON 반영, theater_db 내보내기
 │   └── test_ticket_importer.py            # 티켓 WebP 전처리·중복 제거·번호 사본, 3단계 기존 DB 매칭·PII/별점 차단·수동 보정 재빌드, API JSONL 이어하기·Pro 2차 판독
 ├── ios/                            # Capacitor 8 iOS 네이티브 프로젝트 (SPM 전용, GoogleSignIn-iOS · GoogleDriveAuthPlugin · DressCircleViewController)
 └── .github/workflows/
     ├── deploy.yml                  # GitHub Pages 자동 빌드/테스트/배포
-    └── ios-ipa.yml                 # Xcode 27 무서명 iOS IPA 빌드 및 Info.plist 검증 워크플로우
+    └── ios-ipa.yml                 # macOS(Xcode 26.6 기본 / Xcode 27 옵션) 무서명 iOS IPA 빌드 및 Info.plist 버전 검증 워크플로우
 ```
 
 ---
@@ -370,8 +375,8 @@ JH_Dress_Circle/
   * `../JH_Wine_Forest` 패턴을 기반으로 `JH_Dress_Circle/` Drive 어댑터(429/5xx 재시도 포함), Write Mutex, 백업/복원, `useTheaterStore`(티켓 업서트-병합, 24장 체크포인트 번들 업로드 포함) 구현.
   * **검증:** `syncConflict.test.ts`, `theaterStore.test.ts`, `ticketRecords.test.tsx` 통과.
 * **M4 — 4대 화면 UI/UX 완성**
-  * `AppShell`, `ReviewsPage`, `ReviewDetailSheet`, `ComposePage` (실시간 인스타 미리보기 + 1클릭 복사 + N차 비교 + 자동완성 + 실물 티켓 슬롯), `ArchivePage`, `SettingsPage`, `OnboardingView`.
-  * **검증:** `uiComponents.test.tsx` & `ticketRecords.test.tsx` 통과 및 모바일(`390×844`)·데스크톱(`1440×900`) 라이트/다크 확인.
+  * `AppShell`, `ReviewsPage`, `ReviewDetailSheet`, `ComposePage` (실시간 인스타 미리보기 + 1클릭 복사 + N차 비교 + 자동완성 + 실물 티켓 슬롯 + 자유 메모 다듬기 비교 스튜디오), `ArchivePage`, `SettingsPage`, `OnboardingView`.
+  * **검증:** `uiComponents.test.tsx`, `ticketRecords.test.tsx`, `textDiffAndCompare.test.tsx` 통과 및 모바일(`390×844`)·데스크톱(`1440×900`) 라이트/다크 확인.
 * **M5 — 기존 151건 인스타 관극 후기 & 수백 장 실물 티켓 마이그레이션**
   * `scripts/instagram_theater_importer.py` + `scripts/ticket_importer.py` 및 Python 단위 테스트 작성.
   * 인스타 151건 이관 완료 + 수백 장 실물 티켓 전처리·Gemini 추출·기존 후기 연결·검수 HTML 리포트·일괄 Import 파이프라인 구축 완료.
@@ -383,7 +388,7 @@ JH_Dress_Circle/
 
 ## 8. 최종 완료 기준 (Definition of Done)
 
-- [x] `npm run typecheck`, `npm run test` (11 스위트 100건), `npm run build` (PWA `dist/sw.js` 포함) 및 `npm run build:mobile` (Capacitor 번들), Python 단위 테스트 (10건) 100% 통과
+- [x] `npm run typecheck`, `npm run test` (15 스위트 142건), Worker 테스트 (7건), `npm run build` (PWA `dist/sw.js` 포함) 및 `npm run build:mobile` (Capacitor 번들), Python 단위 테스트 (10건) 100% 통과
 - [x] **9단 작성기 → 인스타 복사** 시 별점·티켓 메타데이터 없이 `제목 / 날짜-개인코드 시각 (런타임분) / 극장 / 선택이유 / 한줄평 / 비평 3축 / 추천여부 / + 부록 / 해시태그(빈 줄 없이 다음 줄, 숨김 옵션 반영)` 순서로 정확히 출력
 - [x] 모든 후기·티켓 기록에 선택적 `ticket?: TicketRecord`(티켓 사진 최대 5장 + 좌석/금액/할인/예매처 등)를 통합 저장하고, 기존 후기 병합 시 본문·관극 사진을 보존한 채 티켓 슬롯만 안전 패치하며, 후기 없는 티켓 기록은 3분할 필터·컴팩트 카드·임베딩 제외·아카이브 추천 비율 분모 보정으로 일관되게 처리
 - [x] 부정적 후기 `해시태그 생략` ON 시 DB 검색은 유지하면서 복사본에서만 `#태그` 완벽 제거

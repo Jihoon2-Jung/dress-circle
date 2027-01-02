@@ -5,8 +5,8 @@
 > - **2부 (데이터·포맷터·검색·Workers AI·이관·마일스톤):** [SPEC_2_DATA_EXEC.md](./SPEC_2_DATA_EXEC.md)
 > - **모바일 마스터 계획 (iOS 중심):** [MOBILE_IMPLEMENTATION_PLAN.md](./MOBILE_IMPLEMENTATION_PLAN.md)
 > - **iOS 개발 작업지시서:** [SPEC_MOBILE_IOS.md](./SPEC_MOBILE_IOS.md)
-> - **앱 버전:** `v1.0.0` (2027-01-02 · `package.json` 단일 기준)
-> - **현재 상태 (2027-01-02):** **M1~M6 + iOS 전환 Phase 1~4 + 실물 티켓 전수 통합 + 날짜 미확정 지원 + Phase 1(티켓 4꼭짓점 크롭·필터·Gemini OCR + 3모드 글쓰기 스튜디오 + B-1 대기 티켓 인박스 + Apple 단축어 URL Scheme) + Phase 2(B-2 티켓북·시야·지출 / B-3 아카이브 AI Q&A / B-4 연간 리캡 / B-5 날짜 도우미) + 상용 감성 4단계 UX 개편 + 자동 티켓 경계·원근 정렬 엔진 고도화 + 자유 메모(`rawMemo`) 정식 저장 유실 버그 수정 + 앱·iOS·`docs/` 단일 버전 동기화 완료** (`npm run typecheck` 0오류, Vitest 14스위트 133건 + Worker node:test 7건 + Python unittest 10건 = 총 150건 통과, 웹 PWA + Capacitor + Cloudflare Worker 배포/빌드 검증 완료)
+> - **앱 버전:** `v1.1.0` (2027-01-02 · `package.json` 단일 기준)
+> - **현재 상태 (2027-01-02):** **M1~M6 + iOS 전환 Phase 1~4 + 실물 티켓 전수 통합 + 날짜 미확정 지원 + Phase 1(티켓 4꼭짓점 크롭·필터·Gemini OCR + 3모드 글쓰기 스튜디오 + B-1 대기 티켓 인박스 + Apple 단축어 URL Scheme) + Phase 2(B-2 티켓북·시야·지출 / B-3 아카이브 AI Q&A / B-4 연간 리캡 / B-5 날짜 도우미) + 상용 감성 4단계 UX 개편 + 자동 티켓 경계·원근 정렬 고도화 + 자유 메모(`rawMemo`) 정식 저장 유실 버그 수정 + 앱·iOS·`docs/` 단일 버전 동기화 + 한국어 2단계 메모 다듬기 전후 비교 스튜디오(`TextDiffViewer`) & 상세 비교 모달 + 사진 대표 배지 줄바꿈 수정 완료** (`npm run typecheck` 0오류, Vitest 15스위트 142건 + Worker node:test 7건 + Python unittest 10건 = 총 159건 통과, 웹 PWA + Capacitor + Cloudflare Worker 배포/빌드 검증 완료)
 
 ---
 
@@ -18,7 +18,7 @@
 | **클라우드 DB** | **개인 Google Drive (`JH_Dress_Circle/`)** 무료 저장소 — `theater_db.json` + `theater_embeddings.json` + `photos/` + `backups/` |
 | **무상태 AI 프록시 (`workers/embedding-proxy/`)** | **Cloudflare Worker 단일 게이트웨이 (Zero-Storage)**: ① Workers AI `@cf/baai/bge-m3` 하이브리드 맥락 검색 (`POST /embed`) ② Gemini Interactions API(`store: false`, 가성비 모델 `gemini-helium` / `gemini-3.5-flash-lite` 전용 · `carbon`/`neon` 차단) 기반 실물 티켓 Vision OCR (`POST /ticket-ocr`), 완성 후기 원문보존 정밀 분해 (`POST /ai/parse-review`), 커스텀 Gemini 스킬 실행 (`POST /ai/run-skill`), 아카이브 AI Q&A (`POST /ai/archive-qa`), 연간 관극 리캡 (`POST /ai/yearly-recap`), 날짜 미확정 힌트 분석 (`POST /ai/date-clue`). `GEMINI_API_KEY`는 Cloudflare Secret에만 보관 |
 | **실물 티켓 스캔·크롭·OCR** | 앱 내 순수 Canvas 4꼭짓점 원근 보정(`ticketCropper.ts`, 8×8 호모그래피 + 2.5배 손가락 회피 루페 + 90도 회전 + 배경 색·밝기 분리·다매 통합·볼록껍질 사각형 자동 경계 추정 + `원본/선명하게/감열지 스캔` 3종 필터) → Gemini Vision OCR(또는 0원 크롭 전용) → 확정 시점에만 Drive `photos/` 업로드(취소 시 고아 파일 0건) 및 기존 후기 자동 매칭/연결 |
-| **3모드 글쓰기 스튜디오 & Apple 연동** | `자유 메모`(애플 메모장 스타일 백지 작성 + 티켓 참고 스트립 + `[메모+티켓 복사]` 외부 Gemini 스킬 연동 + 선택적 `[내 스킬로 앱 내 바로 완성]`) · `완성본 1초 등록`(클립보드 1탭 + 0원 로컬 파싱 + 후기 대기 티켓 자동 합체 + 선택적 AI 원문보존 정밀 분해) · `항목별 편집`(실시간 9단 포맷 미리보기). iOS `dresscircle://` URL Scheme으로 Apple 메모장/단축어 1탭 전달 지원 |
+| **3모드 글쓰기 스튜디오 & 메모 다듬기 비교** | `자유 메모`(애플 메모장 백지 작성 + `[작성 \| 다듬기 비교]` 전환: 순수 TS 한국어 2단계 Diff 엔진 `textDiff.ts` 기반 좌우/통합 비교·변경만 보기·이전/다음 점프·원문 유지율/증감 통계·`+ ` 부록/수치/따옴표/괄호/고유명사 누락 경고·문단별 `[다듬은 글 채택]`/`[내 원문 유지]` 토글·실시간 직접 수정·외부 Gemini 클립보드 붙여넣기 및 앱 내 AI 선비교 후 반영, 상세 시트 `원본 ↔ 완성 비교` 모달 포함) · `완성본 1초 등록`(클립보드 1탭 + 0원 로컬 파싱 + 후기 대기 티켓 자동 합체 + 선택적 AI 원문보존 정밀 분해) · `항목별 편집`(실시간 9단 포맷 미리보기). iOS `dresscircle://` URL Scheme으로 Apple 메모장/단축어 1탭 전달 지원 |
 | **티켓북 · 아카이브 AI · 날짜 도우미 (Phase 2)** | `ArchivePage` 3탭(`관극 통계` · `티켓북 · 시야 · 지출` · `AI 질문 · 연간 리캡`)으로 티켓북 사진 갤러리, 극장별 좌석 시야 메모(`ticket.seatNote`) 도감, 연간 지출·예매처·등급·할인 분석, 클라이언트 RAG + Gemini 아카이브 Q&A, 0원/AI 연간 리캡 복사, 그리고 상세 시트 내 날짜 미확정 기간 파서·충돌 교차·AI 힌트·1클릭 즉시 확정 도우미를 제공 |
 | **후기 구조** | 사용자 확정 **9단 포맷**: ① 제목 ② `[관람일-개인코드 + 시작시간 + (런타임분)]` ③ 디테일 공연장명 ④ 선택이유(배우·연출·극단) ⑤ 옵션 한줄평 ⑥ 핵심 비평 3축(연출·희곡 / 배우·연기 / 무대·조명·소품·음향) ⑦ 옵션 추천여부(부록보다 선행) ⑧ `+ ` 부록 ⑨ 해시태그(마지막 줄 바로 다음 줄 `\n` 연결, 부정 후기 시 복사 생략 토글) |
 | **티켓 통합 정책** | **단일 `reviews[]` 저장 + 경량 UI 분리**: 모든 후기/티켓 기록에 선택적 `ticket?: TicketRecord`(티켓 사진 최대 5장, 좌석·등급·실결제금액·할인명·예매처·티켓 기재 출연진·제작사·시야 메모 `seatNote`)를 지원하되 인스타 복사본에는 절대 섞지 않는다. 기존 후기가 있는 작품은 `importDatabase('merge')`, `mergeTicketIntoReview`, 완성본 자동 합체로 기존 본문·사진을 보존한 채 티켓 슬롯만 안전 연결한다 |
