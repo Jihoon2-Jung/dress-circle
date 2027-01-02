@@ -1,8 +1,8 @@
 # JH Dress Circle — 모바일 앱(iOS 중심 · Android 선행 호환) 전환 마스터 구현 계획 (`MOBILE_IMPLEMENTATION_PLAN`)
 
 > **연관 문서 (모바일 시리즈):**
-> - **앱 버전:** `v1.1.0` (2027-01-02 · `package.json` 단일 기준)
-> - **상태 (2027-01-02):** **Phase 1~4 (M1~M3 코드·iOS 스캐폴딩·CI 전체) 완료 · M4 운영 설정 및 iPhone 실기기 E2E 검증 완료 + Phase 1·2 + 상용 UX 개편 + 자동 크롭·자유 메모 저장 수정 + 앱·iOS·`docs/` 단일 버전 동기화 + 메모 다듬기 전후 비교 스튜디오 & 상세 비교 모달 + 사진 대표 배지 줄바꿈 수정 완료** (`npm run typecheck` 0오류, Vitest 15개 스위트 142건 + Worker 7건 + Python unittest 10건 = 총 159건 통과, 웹 PWA + Capacitor + Worker 빌드 검증 통과)
+> - **앱 버전:** `v1.1.1` (2027-01-02 · `package.json` 단일 기준)
+> - **상태 (2027-01-02):** **Phase 1~4 (M1~M3 코드·iOS 스캐폴딩·CI 전체) 완료 · M4 운영 설정 및 iPhone 실기기 E2E 검증 완료 + Phase 1·2 + 상용 UX 개편 + 자동 크롭·자유 메모 저장 수정 + 앱·iOS·`docs/` 단일 버전 동기화 + 메모 다듬기 전후 비교 스튜디오 & 상세 비교 모달 + 작성 화면 단순화(`저장+복사` 제거·주 벨벳 `저장`·`완성본 등록`·줄바꿈 방지) 완료** (`npm run typecheck` 0오류, Vitest 15개 스위트 142건 + Worker 7건 + Python unittest 10건 = 총 159건 통과, 웹 PWA + Capacitor + Worker 빌드 검증 통과)
 > - **마스터 구현 계획:** `MOBILE_IMPLEMENTATION_PLAN.md` (본 문서)
 > - **iOS 개발 상세 작업지시서 (AI 구현용):** [SPEC_MOBILE_IOS.md](./SPEC_MOBILE_IOS.md)
 > - **기존 웹앱 명세:** [SPEC_1_UI_ARCH.md](./SPEC_1_UI_ARCH.md) · [SPEC_2_DATA_EXEC.md](./SPEC_2_DATA_EXEC.md) · [IMPLEMENTATION_PLAN.md](./IMPLEMENTATION_PLAN.md)

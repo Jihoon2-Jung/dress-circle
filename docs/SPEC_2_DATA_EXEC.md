@@ -1,6 +1,6 @@
 # JH Dress Circle — 데이터 · 검색 · 프록시 · 이관 작업지시서 2부 (`SPEC_2_DATA_EXEC`)
 
-> **앱 버전:** `v1.1.0` (2027-01-02 · `package.json` 단일 기준)
+> **앱 버전:** `v1.1.1` (2027-01-02 · `package.json` 단일 기준)
 > **문서 안내:** 본 문서는 [SPEC_1_UI_ARCH.md](./SPEC_1_UI_ARCH.md)와 짝을 이루는 2부 작업지시서(데이터 스키마·인스타 포맷터·하이브리드 검색·Cloudflare Workers AI 프록시·기존 151건 후기 이관·구현 마일스톤)입니다.
 
 ---

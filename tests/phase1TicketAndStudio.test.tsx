@@ -766,7 +766,7 @@ describe('Phase 1-3: 3모드 글쓰기 스튜디오 · 후기 대기 티켓 인�
       </MemoryRouter>,
     );
 
-    const pasteTab = screen.getByRole('tab', { name: /완성본 1초 등록/ });
+    const pasteTab = screen.getByRole('tab', { name: /완성본 등록/ });
     expect(pasteTab).toHaveAttribute('aria-selected', 'true');
 
     const pasteBox = screen.getByLabelText('완성 후기 붙여넣기 영역');
@@ -845,7 +845,7 @@ describe('Phase 1-3: 3모드 글쓰기 스튜디오 · 후기 대기 티켓 인�
     );
 
     // 기본 작성 모드 변경
-    await user.click(screen.getByRole('button', { name: '완성본 1초 등록' }));
+    await user.click(screen.getByRole('button', { name: '완성본 등록' }));
     expect(getPreferredComposeMode()).toBe('paste');
 
     // 기본 OCR 모델 변경

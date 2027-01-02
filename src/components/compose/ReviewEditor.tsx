@@ -86,6 +86,7 @@ export function ReviewEditor({
   const [ticketSectionExpanded, setTicketSectionExpanded] = useState(() =>
     hasTicketDraftValue(draft.ticket),
   );
+  const [advancedSearchOpen, setAdvancedSearchOpen] = useState(false);
   const [lightboxFileId, setLightboxFileId] = useState<string | null>(null);
   const nextPostscriptIdRef = useRef(0);
   const postscriptIdsRef = useRef<string[]>([]);
@@ -619,7 +620,7 @@ export function ReviewEditor({
                   key={opt.value}
                   type="button"
                   onClick={() => setField('recommendationStatus', opt.value)}
-                  className={`rounded-full px-3 py-1 text-xs font-bold transition-colors ${
+                  className={`whitespace-nowrap rounded-full px-3 py-1 text-xs font-bold transition-colors ${
                     active
                       ? 'bg-velvet text-white'
                       : 'border border-subtle bg-elevated text-secondary hover:text-primary'
@@ -802,58 +803,87 @@ export function ReviewEditor({
             </div>
           )}
 
-          {/* 내부 맥락 검색용 테마 태그 */}
-          <div className="space-y-2 border-t border-subtle pt-4">
-            <label htmlFor="review-theme-input" className="block text-xs font-bold text-primary">
-              내부 맥락 검색용 테마 (복사 미포함 · 앱 검색/유사작품 추천용)
-            </label>
-            <div className="flex gap-2">
-              <input
-                id="review-theme-input"
-                type="text"
-                value={themeInput}
-                onChange={(e) => setThemeInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ',') {
-                    e.preventDefault();
-                    handleAddTheme();
-                  }
-                }}
-                placeholder="예: 비극, 2막전환, 조명연출, 메타연극"
-                className="flex-1 rounded-xl border border-subtle bg-elevated/60 px-3 py-2 text-base text-primary placeholder:text-muted focus:border-velvet focus:bg-surface focus:outline-none sm:text-sm"
-              />
-              <button
-                type="button"
-                onClick={() => handleAddTheme()}
-                className="rounded-xl border border-subtle bg-elevated px-3.5 py-2 text-xs font-bold text-primary hover:bg-canvas"
-              >
-                추가
-              </button>
-            </div>
-
-            {draft.internalThemes.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {draft.internalThemes.map((theme) => (
-                  <span
-                    key={theme}
-                    className="inline-flex items-center gap-1 rounded-md bg-elevated px-2.5 py-1 text-xs font-medium text-secondary"
-                  >
-                    {theme}
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setField(
-                          'internalThemes',
-                          draft.internalThemes.filter((t) => t !== theme),
-                        )
-                      }
-                      aria-label={`${theme} 테마 제거`}
-                      className="rounded-full p-0.5 hover:bg-black/10"
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
+          {/* 검색 고급 옵션 (내부 맥락 검색용 테마 · 기본 접힘) */}
+          <div className="border-t border-subtle pt-3">
+            <button
+              type="button"
+              aria-expanded={advancedSearchOpen}
+              onClick={() => setAdvancedSearchOpen((v) => !v)}
+              className="flex w-full items-center justify-between gap-2 rounded-xl px-1 py-1 text-left transition-colors hover:text-primary"
+            >
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="font-bold text-secondary">검색 고급 옵션</span>
+                <span className="text-[11px] text-muted">· 내부 맥락 테마 (복사 미포함)</span>
+                {draft.internalThemes.length > 0 && (
+                  <span className="whitespace-nowrap rounded-full bg-elevated px-2 py-0.5 text-[10px] font-bold tabular-nums text-primary">
+                    {draft.internalThemes.length}개
                   </span>
-                ))}
+                )}
+              </div>
+              <ChevronDown
+                className={`h-4 w-4 shrink-0 text-secondary transition-transform ${
+                  advancedSearchOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {advancedSearchOpen && (
+              <div className="mt-2.5 space-y-2 rounded-xl border border-subtle/70 bg-canvas/50 p-3">
+                <label
+                  htmlFor="review-theme-input"
+                  className="block text-[11px] font-semibold text-secondary"
+                >
+                  내부 맥락 검색용 테마 (AI 임베딩 검색 보조 · 유사작품 추천용)
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    id="review-theme-input"
+                    type="text"
+                    value={themeInput}
+                    onChange={(e) => setThemeInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ',') {
+                        e.preventDefault();
+                        handleAddTheme();
+                      }
+                    }}
+                    placeholder="예: 비극, 2막전환, 조명연출, 메타연극"
+                    className="flex-1 rounded-xl border border-subtle bg-surface px-3 py-2 text-base text-primary placeholder:text-muted focus:border-velvet focus:outline-none sm:text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleAddTheme()}
+                    className="whitespace-nowrap rounded-xl border border-subtle bg-elevated px-3.5 py-2 text-xs font-bold text-primary hover:bg-canvas"
+                  >
+                    추가
+                  </button>
+                </div>
+
+                {draft.internalThemes.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {draft.internalThemes.map((theme) => (
+                      <span
+                        key={theme}
+                        className="inline-flex items-center gap-1 rounded-md bg-elevated px-2.5 py-1 text-xs font-medium text-secondary"
+                      >
+                        {theme}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setField(
+                              'internalThemes',
+                              draft.internalThemes.filter((t) => t !== theme),
+                            )
+                          }
+                          aria-label={`${theme} 테마 제거`}
+                          className="rounded-full p-0.5 hover:bg-black/10"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </div>

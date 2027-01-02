@@ -383,7 +383,7 @@ export function ReviewCard({
             ) : (
               <ImagePlus className="h-4 w-4" />
             )}
-            <span className="text-[10px] font-bold leading-none">
+            <span className="whitespace-nowrap text-[10px] font-bold leading-none">
               {uploadingPhotos ? '업로드' : '사진 추가'}
             </span>
           </button>

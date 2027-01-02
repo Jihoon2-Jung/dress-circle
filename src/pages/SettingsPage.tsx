@@ -1180,7 +1180,7 @@ export function SettingsPage() {
                   {(
                     [
                       ['memo', '자유 메모 (애플 메모장)'],
-                      ['paste', '완성본 1초 등록'],
+                      ['paste', '완성본 등록'],
                       ['structured', '항목별 편집'],
                     ] as Array<[ComposeStudioMode, string]>
                   ).map(([val, label]) => (
@@ -1304,7 +1304,7 @@ export function SettingsPage() {
                     url: 'dresscircle://scan',
                   },
                   {
-                    label: '완성본 1초 등록 (Safari/Mac 웹 PWA)',
+                    label: '완성본 등록 (Safari/Mac 웹 PWA)',
                     url:
                       typeof window !== 'undefined'
                         ? `${window.location.origin}${import.meta.env.BASE_URL}#/compose?mode=paste&importText=`

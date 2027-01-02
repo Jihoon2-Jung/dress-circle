@@ -365,16 +365,24 @@ describe('UI 컴포넌트 통합 테스트 (ComposePage & ReviewsPage)', () => {
     expect(within(detailDialog).getByText('태양 2회차')).toBeInTheDocument();
   });
 
-  it('ComposePage에서 AI 글 붙여넣기 자동 채움 모달이 JSON을 읽어 9단 폼과 미리보기를 채운다', async () => {
+  it('ComposePage에서 완성본 등록 탭이 JSON을 읽어 9단 폼과 미리보기(앱 별도 보관 칩 포함)를 채우고, 저장+복사 없이 주 저장 버튼만 노출한다', async () => {
     const user = userEvent.setup();
     render(
-      <MemoryRouter initialEntries={['/compose?mode=structured']}>
+      <MemoryRouter initialEntries={['/compose?mode=paste']}>
         <ComposePage />
       </MemoryRouter>,
     );
 
-    await user.click(screen.getByRole('button', { name: /AI 글 붙여넣기 자동 채움/ }));
-    const pasteArea = screen.getByLabelText('붙여넣기 입력 영역');
+    // [저장 + 복사] 버튼은 앱 전체에서 제거되고 [저장] 버튼이 주 CTA(bg-velvet)로 노출됨
+    expect(screen.queryByRole('button', { name: /저장\s*\+\s*복사/ })).not.toBeInTheDocument();
+    const saveBtn = screen.getByRole('button', { name: /^저장$/ });
+    expect(saveBtn.className).toMatch(/bg-velvet/);
+
+    // 상단 3모드 탭 라벨 줄바꿈 방지 확인
+    const pasteTab = screen.getByRole('tab', { name: /완성본 등록/ });
+    expect(within(pasteTab).getByText('완성본 등록').className).toMatch(/whitespace-nowrap/);
+
+    const pasteArea = screen.getByLabelText('완성 후기 붙여넣기 영역');
     await user.click(pasteArea);
     await user.paste(
       JSON.stringify({
@@ -400,12 +408,29 @@ describe('UI 컴포넌트 통합 테스트 (ComposePage & ReviewsPage)', () => {
       }),
     );
 
-    await user.click(screen.getByRole('button', { name: /폼에 자동 채우기/ }));
-
     const preview = screen.getByTestId('instagram-preview-text');
     expect(preview.textContent).toContain('AI 정제 연극');
     expect(preview.textContent).toContain('20260615-7.2 19:30 (95분)');
     expect(preview.textContent).toContain('+ 프로그램북 구매 가능\n#AI정제연극 #대학로극장쿼드');
+
+    // 실시간 미리보기 하단 '앱 별도 보관' 요약 칩 노출 확인
+    expect(screen.getByText('내부 테마 1개')).toBeInTheDocument();
+
+    // 항목별 편집 전환 시 중복 AI 툴바가 제거되고, 내부 맥락 테마는 '검색 고급 옵션'에 접혀 있어야 한다
+    await user.click(screen.getByRole('tab', { name: /항목별 편집/ }));
+    expect(screen.queryByRole('button', { name: /AI 글 붙여넣기 자동 채움/ })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/내부 맥락 검색용 테마/)).not.toBeInTheDocument();
+
+    const advancedToggle = screen.getByRole('button', { name: /검색 고급 옵션/ });
+    expect(advancedToggle).toHaveAttribute('aria-expanded', 'false');
+    await user.click(advancedToggle);
+    expect(screen.getByLabelText(/내부 맥락 검색용 테마/)).toBeInTheDocument();
+    expect(screen.getByText('조명연출')).toBeInTheDocument();
+
+    // 추천 상태 칩 whitespace-nowrap 적용 확인
+    expect(screen.getByRole('button', { name: '호불호·조건부 추천' }).className).toMatch(
+      /whitespace-nowrap/,
+    );
   });
 
   it('SettingsPage에서 공연장 띄어쓰기 중복을 1클릭으로 일괄 병합한다', async () => {

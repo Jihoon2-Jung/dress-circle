@@ -915,7 +915,7 @@ export function ReviewPhotoThumb({
         >
           {status === 'auth_required' && <KeyRound className="h-3.5 w-3.5" />}
           {status === 'unavailable' && <ImageOff className="h-3.5 w-3.5 text-muted" />}
-          <span>
+          <span className="whitespace-nowrap">
             {status === 'pending_bundle'
               ? '번들 대기'
               : status === 'auth_required'

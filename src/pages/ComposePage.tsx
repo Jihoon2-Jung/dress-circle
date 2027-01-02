@@ -1,9 +1,6 @@
 import {
-  Bot,
-  Check,
   ChevronDown,
   ChevronUp,
-  ClipboardCopy,
   ClipboardPaste,
   Eye,
   FileClock,
@@ -21,9 +18,11 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { FastPasteStudio } from '@/components/compose/FastPasteStudio';
 import { FreeMemoStudio } from '@/components/compose/FreeMemoStudio';
-import { InstagramPreviewPanel } from '@/components/compose/InstagramPreviewPanel';
+import {
+  InstagramPreviewPanel,
+  type PreviewAppMetaSummary,
+} from '@/components/compose/InstagramPreviewPanel';
 import { ReviewEditor } from '@/components/compose/ReviewEditor';
-import { SmartPasteModal } from '@/components/compose/SmartPasteModal';
 import {
   TicketScanModal,
   type TicketScanApplyPayload,
@@ -37,12 +36,7 @@ import {
   type ComposeStudioMode,
 } from '@/services/ai/aiPreferences';
 import { fetchWorkerCapabilities } from '@/services/ai/dressCircleAiClient';
-import { copyTextToClipboard } from '@/services/formatter/clipboard';
-import {
-  formatReviewForInstagram,
-  type InstagramFormattableReview,
-} from '@/services/formatter/instagramFormatter';
-import { SINGLE_REVIEW_AI_PROMPT } from '@/services/formatter/reviewParser';
+import type { InstagramFormattableReview } from '@/services/formatter/instagramFormatter';
 import { resolveEffectiveWorkerUrl } from '@/services/search/embeddingClient';
 import {
   clearComposeDraft,
@@ -388,7 +382,6 @@ export function ComposePage() {
   const [deleteDraftTarget, setDeleteDraftTarget] = useState<TheaterDraft | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [resetDialogOpen, setResetDialogOpen] = useState(false);
-  const [smartPasteOpen, setSmartPasteOpen] = useState(false);
   const appliedImportTextRef = useRef<string>('');
 
   // Worker Gemini 기능 가용 여부 비동기 확인
@@ -813,7 +806,7 @@ export function ComposePage() {
     }
   };
 
-  const handleSave = async (copyAfterSave: boolean) => {
+  const handleSave = async () => {
     if (saving || savingDraft) return;
     const input = buildReviewInput();
     if (!input) return;
@@ -868,32 +861,14 @@ export function ComposePage() {
       draftDirtyRef.current = false;
       setLocalDraftSavedAt(null);
 
-      if (copyAfterSave) {
-        const text = formatReviewForInstagram(saved);
-        const copied = await copyTextToClipboard(text);
-        if (copied) {
-          showToast(
-            matchedWaitingTicket
-              ? '대기 중이던 티켓 기록에 후기를 합쳐 저장하고 클립보드에 복사했습니다!'
-              : '후기를 저장하고 클립보드에 복사했습니다!',
-            'ok',
-          );
-        } else {
-          showToast(
-            '후기는 저장되었으나 클립보드 복사에 실패했습니다. 상세 화면에서 다시 복사해 주세요.',
-            'warn',
-          );
-        }
-      } else {
-        showToast(
-          editId
-            ? '관극 후기를 수정했습니다.'
-            : matchedWaitingTicket
-              ? '대기 중이던 티켓 기록에 후기를 연결해 저장했습니다.'
-              : '새 관극 후기를 저장했습니다.',
-          'ok',
-        );
-      }
+      showToast(
+        editId
+          ? '관극 후기를 수정했습니다.'
+          : matchedWaitingTicket
+            ? '대기 중이던 티켓 기록에 후기를 연결해 저장했습니다.'
+            : '새 관극 후기를 저장했습니다.',
+        'ok',
+      );
 
       navigate('/');
     } catch (err) {
@@ -998,18 +973,6 @@ export function ComposePage() {
     pendingRemovedPhotoIdsRef.current.add(fileId);
   };
 
-  const handleCopyAiPrompt = async () => {
-    const ok = await copyTextToClipboard(SINGLE_REVIEW_AI_PROMPT);
-    if (ok) {
-      showToast(
-        'AI 다듬기용 프롬프트를 복사했습니다. ChatGPT/Gemini에 메모와 함께 붙여넣어 주세요.',
-        'ok',
-      );
-    } else {
-      showToast('클립보드 복사에 실패했습니다. 다시 시도해 주세요.', 'warn');
-    }
-  };
-
   const applyDraftPatch = (
     patch: Partial<ComposeDraftPayload>,
     mode: 'overwrite' | 'fill_empty',
@@ -1037,14 +1000,6 @@ export function ComposePage() {
       }
       return next;
     });
-  };
-
-  const handleApplySmartPaste = (
-    patch: Partial<ComposeDraftPayload>,
-    mode: 'overwrite' | 'fill_empty',
-  ) => {
-    applyDraftPatch(patch, mode);
-    showToast('붙여넣은 내용을 후기 입력 폼에 자동 채움했습니다.', 'ok');
   };
 
   const handleApplyTicketScanToCompose = async (payload: TicketScanApplyPayload) => {
@@ -1084,6 +1039,14 @@ export function ComposePage() {
 
   const savedTimeText = lastDraftSavedAt ? formatTimeHm(lastDraftSavedAt) : '';
   const localSavedTimeText = localDraftSavedAt ? formatTimeHm(localDraftSavedAt) : '';
+  const previewMetaSummary: PreviewAppMetaSummary = {
+    photoCount: draft.photoFileIds.length,
+    hasTicket: hasAnyTicketDraftContent(draft.ticket),
+    ticketPhotoCount: draft.ticket?.photoFileIds.length ?? 0,
+    dateUncertain: Boolean(draft.dateUncertain),
+    hasRawMemo: Boolean((draft.rawMemo ?? '').trim()),
+    internalThemeCount: draft.internalThemes.length,
+  };
 
   return (
     <div className="space-y-4 pb-20 lg:pb-0">
@@ -1166,25 +1129,11 @@ export function ComposePage() {
           <button
             type="button"
             disabled={saving || savingDraft}
-            onClick={() => void handleSave(false)}
-            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-subtle bg-elevated px-2.5 py-2 text-xs font-bold text-primary hover:bg-surface disabled:opacity-50 sm:px-3.5"
+            onClick={() => void handleSave()}
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-velvet px-4 py-2 text-xs font-bold text-white shadow-sm transition-colors hover:bg-velvet-hover disabled:opacity-50 sm:px-5"
           >
             <Save className="h-3.5 w-3.5 shrink-0" />
             {saving ? '저장 중...' : '저장'}
-          </button>
-
-          <button
-            type="button"
-            disabled={saving || savingDraft}
-            onClick={() => void handleSave(true)}
-            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-velvet px-3 py-2 text-xs font-bold text-white shadow-sm hover:bg-velvet-hover disabled:opacity-50 sm:px-4"
-          >
-            {saving ? (
-              <Check className="h-3.5 w-3.5 shrink-0" />
-            ) : (
-              <ClipboardCopy className="h-3.5 w-3.5 shrink-0" />
-            )}
-            저장 + 복사
           </button>
         </div>
       </div>
@@ -1364,7 +1313,7 @@ export function ComposePage() {
         </div>
       )}
 
-      {/* 3모드 글쓰기 스튜디오 전환 바 (자유 메모 · 완성본 1초 등록 · 항목별 편집) */}
+      {/* 3모드 글쓰기 스튜디오 전환 바 (자유 메모 · 완성본 등록 · 항목별 편집) */}
       <div
         role="tablist"
         aria-label="후기 작성 모드 선택"
@@ -1380,7 +1329,7 @@ export function ComposePage() {
             },
             {
               id: 'paste',
-              label: '완성본 1초 등록',
+              label: '완성본 등록',
               sub: 'Gemini 스킬 결과',
               icon: ClipboardPaste,
             },
@@ -1404,16 +1353,16 @@ export function ComposePage() {
                 setStudioMode(tab.id);
                 setMobileTab('edit');
               }}
-              className={`flex flex-col items-center justify-center gap-0.5 rounded-xl px-2 py-2 text-center transition-colors sm:flex-row sm:gap-2 sm:py-2.5 ${
+              className={`flex flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 py-2 text-center transition-colors sm:flex-row sm:gap-2 sm:px-2 sm:py-2.5 ${
                 active
                   ? 'bg-velvet text-white shadow-sm'
                   : 'text-secondary hover:bg-elevated hover:text-primary'
               }`}
             >
               <Icon className="h-3.5 w-3.5 shrink-0" />
-              <span className="text-xs font-bold leading-tight">{tab.label}</span>
+              <span className="whitespace-nowrap text-xs font-bold leading-tight">{tab.label}</span>
               <span
-                className={`hidden text-[10px] font-medium xl:inline ${
+                className={`hidden whitespace-nowrap text-[10px] font-medium xl:inline ${
                   active ? 'text-white/80' : 'text-muted'
                 }`}
               >
@@ -1423,34 +1372,6 @@ export function ComposePage() {
           );
         })}
       </div>
-
-      {/* 항목별 편집 모드에서만 보조 AI 프롬프트 툴바 노출 */}
-      {studioMode === 'structured' && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-subtle bg-surface px-4 py-2.5 shadow-card">
-          <div className="text-xs text-secondary">
-            <span className="font-bold text-primary">AI 글 다듬기 연동:</span>{' '}
-            순서 없이 적은 메모를 AI로 다듬은 뒤 복사해 오면 후기 폼이 한 번에 채워집니다.
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void handleCopyAiPrompt()}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-subtle bg-elevated px-3 py-1.5 text-xs font-bold text-primary transition-colors hover:border-spotlight/50 hover:text-spotlight"
-            >
-              <Bot className="h-3.5 w-3.5 text-spotlight" />
-              AI 다듬기용 프롬프트 복사
-            </button>
-            <button
-              type="button"
-              onClick={() => setSmartPasteOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-velvet/35 bg-velvet/10 px-3 py-1.5 text-xs font-bold text-velvet transition-colors hover:bg-velvet hover:text-white"
-            >
-              <ClipboardPaste className="h-3.5 w-3.5" />
-              AI 글 붙여넣기 자동 채움
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* 모바일 전용 작성/미리보기 세그먼트 토글 */}
       <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-subtle bg-surface p-1 lg:hidden">
@@ -1539,6 +1460,7 @@ export function ComposePage() {
         >
           <InstagramPreviewPanel
             review={formattable}
+            metaSummary={previewMetaSummary}
             onCopied={() => showToast('후기를 클립보드에 복사했습니다.', 'ok')}
             onCopyFailed={() =>
               showToast('클립보드 복사에 실패했습니다. 본문을 길게 눌러 직접 복사해 주세요.', 'warn')
@@ -1574,12 +1496,6 @@ export function ComposePage() {
         busy={deletingDraft}
         onConfirm={handleConfirmDeleteCloudDraft}
         onCancel={() => setDeleteDraftTarget(null)}
-      />
-
-      <SmartPasteModal
-        open={smartPasteOpen}
-        onClose={() => setSmartPasteOpen(false)}
-        onApply={handleApplySmartPaste}
       />
 
       <TicketScanModal

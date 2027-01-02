@@ -215,7 +215,7 @@ export function FastPasteStudio({
       <section className="space-y-3.5 rounded-2xl border border-subtle bg-surface p-4 shadow-card sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-sm font-bold text-primary">완성본 1초 등록</h2>
+            <h2 className="text-sm font-bold text-primary">완성본 등록</h2>
             <p className="mt-0.5 text-xs text-secondary">
               기존 Gemini 스킬이나 애플 메모장에서 완성한 후기를 붙여넣으면 즉시 구조화·미리보기됩니다.
             </p>
@@ -410,7 +410,7 @@ export function FastPasteStudio({
           <div>
             <h3 className="text-xs font-bold text-primary">커튼콜 · 관극 사진 추가 (선택)</h3>
             <p className="text-[11px] text-secondary">
-              사진만 얹고 위 ‘저장’ 또는 ‘저장 + 복사’를 누르면 바로 끝납니다.
+              사진만 얹고 위 ‘저장’을 누르면 바로 끝납니다.
             </p>
           </div>
           <button
