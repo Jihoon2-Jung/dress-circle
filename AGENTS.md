@@ -9,6 +9,7 @@
 | **웹 UI · 컴포넌트 · 디자인 토큰 · 복사/검색 UX** (`src/pages/`, `src/components/`, `src/styles/`, `src/index.css`) | `docs/SPEC_1_UI_ARCH.md`, `docs/IMPLEMENTATION_PLAN.md` |
 | **스키마 · 포맷터 · 하이브리드 검색 · 동기화 · Workers AI · Python 이관 스크립트 · 테스트 수** (`src/types/`, `src/services/`, `src/store/`, `workers/`, `scripts/`, `tests/`) | `docs/SPEC_2_DATA_EXEC.md`, `docs/IMPLEMENTATION_PLAN.md` |
 | **iOS 네이티브 · Capacitor 설정 · 인증/클립보드/사진 브릿지 · iOS CI** (`ios/`, `capacitor.config.ts`, `vite.config.ts`, `src/plugins/`, `src/services/auth/`, `src/services/native/`, `src/services/formatter/clipboard.ts`, `src/services/media/photoPicker.ts`, `.github/workflows/ios-ipa.yml`) | `docs/SPEC_MOBILE_IOS.md`, `docs/MOBILE_IMPLEMENTATION_PLAN.md` |
+| **앱 버전 (`package.json` `"version"`)** | `docs/` 5개 문서 전체 상단의 `**앱 버전:** \`vX.Y.Z\`` 표기 일괄 동기화 (`tests/appVersionSync.test.tsx`로 CI 자동 검증 · SemVer: 패치 `x.y.+1` / 마이너 `x.+1.0` / 메이저 `+1.0.0`) |
 
 ## 2. Public 저장소 보안 및 프라이버시 가드레일
 

@@ -26,6 +26,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
+import { formatAppVersionFooter } from '@/config/appVersion';
 import {
   getPreferredComposeMode,
   getPreferredOcrTier,
@@ -1645,6 +1646,30 @@ export function SettingsPage() {
           초기화
         </button>
       </section>
+
+      {/* 앱 버전 정보 푸터 (단일 기준: package.json) */}
+      <footer
+        aria-label="앱 버전 정보"
+        className="flex flex-wrap items-center justify-between gap-2 px-1 pt-1 text-[11px] text-muted"
+      >
+        <span className="tabular-nums">{formatAppVersionFooter(nativeAuth)}</span>
+        <button
+          type="button"
+          onClick={async () => {
+            const summary = formatAppVersionFooter(nativeAuth);
+            const ok = await copyTextToClipboard(summary);
+            showToast(
+              ok ? '앱 버전 정보를 복사했습니다.' : '버전 정보 복사에 실패했습니다.',
+              ok ? 'ok' : 'warn',
+            );
+          }}
+          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-muted transition-colors hover:bg-elevated hover:text-secondary"
+          aria-label="앱 버전 정보 복사"
+        >
+          <ClipboardCopy className="h-3 w-3" />
+          버전 복사
+        </button>
+      </footer>
 
       {/* 가져오기 확인 모달 */}
       <ConfirmDialog

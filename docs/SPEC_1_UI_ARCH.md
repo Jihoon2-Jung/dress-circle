@@ -1,5 +1,6 @@
 # JH Dress Circle — 아키텍처 & UI/UX 작업지시서 1부 (`SPEC_1_UI_ARCH`)
 
+> **앱 버전:** `v1.0.0` (2027-01-02 · `package.json` 단일 기준)
 > **문서 안내:** 본 문서는 `JH Dress Circle`(개인 연극·공연 관극 후기 아카이브 & 인스타그램 포맷 발행 웹앱)의 1부 작업지시서(아키텍처·디자인 시스템·UI/UX)입니다. 데이터 스키마·하이브리드 검색·Cloudflare Workers AI 프록시·기존 후기 이관·실행 계획은 [SPEC_2_DATA_EXEC.md](./SPEC_2_DATA_EXEC.md) 를 참조하십시오.
 >
 > **원칙:** 모든 데이터(`theater_db.json`, `theater_embeddings.json`, `photos/`)는 **개인 Google Drive**에만 저장하여 서버 비용 0원·데이터 완전 소유를 유지하고, 검색·필터·편집·1클릭 인스타그램 복사는 오프라인에서도 즉각 동작한다.
@@ -183,6 +184,7 @@
    * **글쓰기 환경 · Apple 단축어 & 내 Gemini 스킬 (`writingStudio`):** 새 후기 기본 화면(`자유 메모 / 완성본 1초 등록 / 항목별 편집`), 티켓 스캔 기본 OCR 모델(`정밀 Helium / 절약 Flash-Lite`), 개인 Google Drive에 동기화되는 **`내 Gemini 스킬 지침`**(`metadata.customSkillPrompt`, 최대 8,000자), 그리고 iOS 단축어·애플 메모장 1분 연동용 복사 가능 URL(`dresscircle://import?mode=memo&text=`, `dresscircle://import?mode=paste&text=`, `dresscircle://scan`, 웹 PWA 링크).
    * **공연장 표기 일괄 정리 · 병합 (`detectVenueMergeCandidates` + `renameVenuesBulk`):** 띄어쓰기·외래어(`씨어터/시어터`) 중복과 세부 홀 미기재 혼재 후보 자동 탐지·1클릭 통일 및 임의 공연장 수동 일괄 병합.
    * **중복 · 정합성 점검:** 동일 날짜+작품 중복 확인(`dateUncertain`·빈 날짜 제외), **관람일 미확정 기록 편수 확인 및 `날짜 미확정 모아보기` 바로가기**, 미임베딩 목록 확인, **사진 미첨부 기록 편수 확인(일반+티켓 사진 모두 미등록 기준) 및 `사진 없는 후기 모아보기` 바로가기**.
+3. **하단 앱 버전 정보 푸터 (`src/config/appVersion.ts`):** `package.json` `"version"` 단일 원본 + Git 짧은 커밋 해시 + 실행 환경(`Web`/`iOS`) + 빌드일을 1줄로 표시하고 `버전 복사` 1탭 복사를 제공한다.
 
 ---
 

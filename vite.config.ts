@@ -1,16 +1,67 @@
 /// <reference types="vitest" />
+import { execSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
+
+function resolveAppVersion(): string {
+  try {
+    const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as {
+      version?: string;
+    };
+    return pkg.version?.trim() || '1.0.0';
+  } catch {
+    return '1.0.0';
+  }
+}
+
+function resolveAppCommit(): string {
+  const envSha = (
+    globalThis as { process?: { env?: Record<string, string | undefined> } }
+  ).process?.env?.GITHUB_SHA?.trim();
+  if (envSha) return envSha.slice(0, 7);
+  try {
+    return (
+      execSync('git rev-parse --short HEAD', {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }).trim() || 'dev'
+    );
+  } catch {
+    return 'dev';
+  }
+}
+
+function resolveBuildDateKst(): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Seoul',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
+}
 
 export default defineConfig(({ mode }) => {
   const envBuildTarget = (
     globalThis as { process?: { env?: Record<string, string | undefined> } }
   ).process?.env?.BUILD_TARGET;
   const isCapacitorBuild = mode === 'capacitor' || envBuildTarget === 'capacitor';
+  const appVersion = resolveAppVersion();
+  const appCommit = resolveAppCommit();
+  const appBuildDate = resolveBuildDateKst();
 
   return {
     base: isCapacitorBuild ? './' : '/dress-circle/',
+    define: {
+      __APP_VERSION__: JSON.stringify(appVersion),
+      __APP_COMMIT__: JSON.stringify(appCommit),
+      __APP_BUILD_DATE__: JSON.stringify(appBuildDate),
+    },
     resolve: {
       alias: {
         '@': new URL('./src', import.meta.url).pathname,

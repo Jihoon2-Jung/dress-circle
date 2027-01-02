@@ -5,7 +5,8 @@
 > - **2부 (데이터·포맷터·검색·Workers AI·이관·마일스톤):** [SPEC_2_DATA_EXEC.md](./SPEC_2_DATA_EXEC.md)
 > - **모바일 마스터 계획 (iOS 중심):** [MOBILE_IMPLEMENTATION_PLAN.md](./MOBILE_IMPLEMENTATION_PLAN.md)
 > - **iOS 개발 작업지시서:** [SPEC_MOBILE_IOS.md](./SPEC_MOBILE_IOS.md)
-> - **현재 상태 (2027-01-01):** **M1~M6 + iOS 전환 Phase 1~4 + 실물 티켓 전수 통합 + 날짜 미확정 지원 + Phase 1(티켓 4꼭짓점 크롭·필터·Gemini OCR + 3모드 글쓰기 스튜디오 + B-1 대기 티켓 인박스 + Apple 단축어 URL Scheme) + Phase 2(B-2 티켓북·시야·지출 / B-3 아카이브 AI Q&A / B-4 연간 리캡 / B-5 날짜 도우미) + 상용 감성 4단계 UX 개편 + 자동 티켓 경계·원근 정렬 엔진 고도화 + 자유 메모(`rawMemo`) 정식 저장 유실 버그 수정 완료** (`npm run typecheck` 0오류, Vitest 13스위트 130건 + Worker node:test 7건 + Python unittest 10건 = 총 147건 통과, 웹 PWA + Capacitor + Cloudflare Worker 배포/빌드 검증 완료)
+> - **앱 버전:** `v1.0.0` (2027-01-02 · `package.json` 단일 기준)
+> - **현재 상태 (2027-01-02):** **M1~M6 + iOS 전환 Phase 1~4 + 실물 티켓 전수 통합 + 날짜 미확정 지원 + Phase 1(티켓 4꼭짓점 크롭·필터·Gemini OCR + 3모드 글쓰기 스튜디오 + B-1 대기 티켓 인박스 + Apple 단축어 URL Scheme) + Phase 2(B-2 티켓북·시야·지출 / B-3 아카이브 AI Q&A / B-4 연간 리캡 / B-5 날짜 도우미) + 상용 감성 4단계 UX 개편 + 자동 티켓 경계·원근 정렬 엔진 고도화 + 자유 메모(`rawMemo`) 정식 저장 유실 버그 수정 + 앱·iOS·`docs/` 단일 버전 동기화 완료** (`npm run typecheck` 0오류, Vitest 14스위트 133건 + Worker node:test 7건 + Python unittest 10건 = 총 150건 통과, 웹 PWA + Capacitor + Cloudflare Worker 배포/빌드 검증 완료)
 
 ---
 
